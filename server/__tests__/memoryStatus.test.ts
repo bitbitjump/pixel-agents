@@ -54,6 +54,11 @@ describe('production marks and compaction', () => {
     expect(touchesProduction({ command: 'ssh edge@10.0.0.36 ls' })).toBe(false);
   });
 
+  it('names the session a SendMessage goes to (the office walks them to the table)', () => {
+    expect(formatToolStatus('SendMessage', { to: 'data-fc', message: 'hi' })).toBe('-> data-fc');
+    expect(formatToolStatus('SendMessage', { recipient: 'old' })).toBe('-> old');
+  });
+
   it('normalizes PreCompact to compactStart', () => {
     expect(
       claudeProvider.normalizeHookEvent({ hook_event_name: 'PreCompact', session_id: 's1' }),

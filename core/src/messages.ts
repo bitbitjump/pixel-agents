@@ -18,6 +18,7 @@ export type ServerMessage =
   | WhiteboardNotes
   | CopilotMail
   | OutboxCalls
+  | Conclusions
   | MeetingEnded
   | AgentsTalk
   | AgentCompacting
@@ -180,6 +181,11 @@ export interface CopilotMail {
 export interface OutboxCalls {
   type: 'outboxCalls';
   count: number;
+}
+
+export interface Conclusions {
+  type: 'conclusions';
+  unread: number;
 }
 
 export interface MeetingEnded {

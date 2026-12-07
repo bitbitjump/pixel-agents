@@ -82,6 +82,7 @@ import {
   sendLayout,
 } from './agentManager.js';
 import { deliverToChatTab, revealClaudeChatTab } from './claudeChatTab.js';
+import { Conclusions } from './conclusions.js';
 import {
   BRACKETED_PASTE_END,
   BRACKETED_PASTE_START,
@@ -97,6 +98,7 @@ import {
   GLOBAL_KEY_SOUND_ENABLED,
   GLOBAL_KEY_WATCH_ALL_SESSIONS,
   LAYOUT_REVISION_KEY,
+  SEND_MESSAGE_STATUS,
 } from './constants.js';
 import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
@@ -249,6 +251,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.copilotWindow.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
     this.outbox.start();
+    this.conclusions = new Conclusions(this.store, this.notebook);
+    this.conclusions.start();
+    this.store.on('broadcast', this.onSendMessage);
 
     this.initServer();
   }
@@ -304,6 +309,36 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
    *  one ends that turn next; a busy one ends its current turn first. (A
    *  text-only turn reports no start with hooks on, only its end: so ends are
    *  counted.) Never sent, the inbox's day-old sweep takes it. */
+  /** Discussions' conclusions, on the meeting table's notebook (conclusions.ts). */
+  private conclusions: Conclusions | null = null;
+
+  /** An agent messaging another session in the office (Claude Code's own
+   *  SendMessage): they talk at the meeting table, both of them part of it. */
+  private readonly onSendMessage = (msg: Record<string, unknown>): void => {
+    if (msg.type !== 'agentToolStart' || typeof msg.status !== 'string' || typeof msg.id !== 'number') return;
+    const to = SEND_MESSAGE_STATUS.exec(msg.status)?.[1];
+    if (!to) return;
+    const toId = this.agentNamed(to);
+    if (toId === undefined || toId === msg.id) return;
+    this.store.broadcast({ type: 'agentsTalk', ids: [msg.id, toId], waitFor: [msg.id, toId] });
+  };
+
+  /** The agent a session name means: its chat's title (ListAgents' names are
+   *  the titles, maybe with " [id]" after), else the start of its session id. */
+  private agentNamed(name: string): number | undefined {
+    const wanted = name.replace(/\s*\[[0-9a-f]+\]\s*$/i, '').trim().toLowerCase();
+    if (!wanted) return undefined;
+    for (const [id, agent] of this.store.entries()) {
+      if (id > 0 && agent.title?.trim().toLowerCase() === wanted) return id;
+    }
+    if (wanted.length >= 6) {
+      for (const [id, agent] of this.store.entries()) {
+        if (id > 0 && agent.sessionId?.toLowerCase().startsWith(wanted)) return id;
+      }
+    }
+    return undefined;
+  }
+
   private inboxFiles: Array<{ file: string; id: number; endsLeft: number }> = [];
   private readonly onInboxStatus = (msg: Record<string, unknown>): void => {
     if (msg.type !== 'agentStatus' || msg.status !== 'waiting' || this.inboxFiles.length === 0) return;
@@ -748,7 +783,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       } else if (message.type === 'openCopilotReply') {
         void this.copilotWindow?.open();
       } else if (message.type === 'openNotebook') {
-        void this.notebook?.open(message.ids, message.meeting);
+        // The meeting table's notebook holds the discussions' conclusions
+        if (message.meeting && this.conclusions?.any()) void this.conclusions.open();
+        else void this.notebook?.open(message.ids, message.meeting);
       } else if (message.type === 'openWhiteboard') {
         void this.whiteboard?.open();
       } else if (message.type === 'openMemory') {
@@ -1211,6 +1248,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             this.whiteboard?.refresh(true);
             this.copilotWindow?.refresh(true);
             this.outbox?.refresh(true);
+            this.conclusions?.refresh(true);
             this.startLayoutWatcher();
           }
         })();
@@ -1444,6 +1482,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.whiteboard?.dispose();
     this.copilotWindow?.dispose();
     this.outbox?.dispose();
+    this.conclusions?.dispose();
+    this.store.off('broadcast', this.onSendMessage);
     this.store.off('broadcast', this.onInboxStatus);
     this.notebook?.dispose();
     this.pixelAgentsServer = null;

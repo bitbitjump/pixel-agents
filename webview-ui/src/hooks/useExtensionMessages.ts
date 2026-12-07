@@ -428,6 +428,8 @@ export function useExtensionMessages(
         os.endMeeting(msg.ids as number[]);
       } else if (msg.type === 'whiteboardNotes') {
         os.setWhiteboardNotes(msg.count as number);
+      } else if (msg.type === 'conclusions') {
+        os.setConclusions(msg.unread as number);
       } else if (msg.type === 'outboxCalls') {
         os.setOutboxLetters(msg.count as number);
       } else if (msg.type === 'agentsTalk') {

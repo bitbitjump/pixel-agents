@@ -142,7 +142,8 @@ function plainToolStatus(toolName: string, input?: unknown): string {
       return teamName ? `Creating team: ${teamName}` : 'Creating team';
     }
     case 'SendMessage': {
-      const recipient = typeof inp.recipient === 'string' ? inp.recipient : '';
+      // `to` today; `recipient` in older Claude Code
+      const recipient = typeof inp.to === 'string' ? inp.to : typeof inp.recipient === 'string' ? inp.recipient : '';
       return recipient ? `-> ${recipient}` : 'Sending message';
     }
     default:

@@ -89,6 +89,7 @@ components:
         - $ref: '#/components/schemas/WhiteboardNotes'
         - $ref: '#/components/schemas/CopilotMail'
         - $ref: '#/components/schemas/OutboxCalls'
+        - $ref: '#/components/schemas/Conclusions'
         - $ref: '#/components/schemas/MeetingEnded'
         - $ref: '#/components/schemas/AgentsTalk'
         - $ref: '#/components/schemas/AgentCompacting'
@@ -378,6 +379,17 @@ components:
         type:
           const: outboxCalls
         count:
+          type: integer
+
+    Conclusions:
+      description: How many conclusions the agents reached in their discussions that the user hasn't read (the meeting table's notebook lies open with a note on it).
+      type: object
+      additionalProperties: false
+      required: [type, unread]
+      properties:
+        type:
+          const: conclusions
+        unread:
           type: integer
 
     CopilotMail:

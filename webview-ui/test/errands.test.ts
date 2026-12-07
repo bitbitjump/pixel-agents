@@ -302,10 +302,14 @@ test('two agents passing a message go to the meeting table until the one told ha
   os.addAgent(2, undefined, undefined, 'c2', true);
   run(os, 0.5);
   const [a, b] = [os.characters.get(1)!, os.characters.get(2)!];
+  os.setAgentActive(1, false);
+  os.setAgentActive(2, false);
   os.startTalk([1, 2], [2]);
   run(os, 6);
   assert.equal(a.errand?.kind, 'meeting');
   assert.equal(b.errand?.kind, 'meeting');
+  assert.ok(a.errand?.sit && b.errand?.sit, 'both take a chair at the table');
+  assert.ok(isSitting(a) && isSitting(b), 'and sit down');
   os.setAgentActive(2, true); // the one told starts answering
   run(os, 1);
   assert.equal(b.errand?.kind, 'meeting', 'still talking while it answers');
@@ -313,6 +317,84 @@ test('two agents passing a message go to the meeting table until the one told ha
   run(os, 8);
   assert.equal(a.errand ?? null, null);
   assert.equal(b.errand ?? null, null);
+});
+
+test('at the meeting table: the one called answers there, anyone else who starts working goes to the computer', () => {
+  const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
+  const os = new OfficeState({
+    ...layout(),
+    furniture: [
+      ...layout().furniture,
+      { uid: 'meet', type: 'TEST_TABLE', col: 3, row: 4 },
+      chair('m1', 2, 5),
+      chair('m2', 5, 5),
+      chair('m3', 3, 6),
+    ],
+  });
+  os.addAgent(1, undefined, undefined, 'c1', true);
+  os.addAgent(2, undefined, undefined, 'c2', true);
+  os.addAgent(3, undefined, undefined, undefined, true);
+  run(os, 0.5);
+  os.setAgentActive(1, false);
+  os.setAgentActive(2, false);
+  os.setAgentActive(3, true); // busy when they gather: it stays at its computer
+  const [a, b, c] = [os.characters.get(1)!, os.characters.get(2)!, os.characters.get(3)!];
+  os.startTalk([1, 2, 3], [2]);
+  run(os, 6);
+  assert.equal(c.errand?.kind === 'meeting', false, 'a working agent is not called away');
+  os.setAgentActive(2, true); // answering the talk: that is the talk
+  run(os, 2);
+  assert.equal(b.errand?.kind, 'meeting', 'answers at the table');
+  os.setAgentActive(1, true); // the writer starts on something else
+  run(os, 6);
+  assert.notEqual(a.errand?.kind, 'meeting', 'goes to work at its computer');
+  assert.equal(b.errand?.kind, 'meeting', 'the one answering stays');
+});
+
+test('agents messaging each other (SendMessage) both go to the table, busy or not', () => {
+  const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
+  const os = new OfficeState({
+    ...layout(),
+    furniture: [
+      ...layout().furniture,
+      { uid: 'meet', type: 'TEST_TABLE', col: 3, row: 4 },
+      chair('m1', 2, 5),
+      chair('m2', 5, 5),
+      chair('m3', 3, 6),
+    ],
+  });
+  os.addAgent(1, undefined, undefined, 'c1', true);
+  os.addAgent(2, undefined, undefined, 'c2', true);
+  run(os, 0.5);
+  os.setAgentActive(1, true); // the sender is mid-turn
+  os.setAgentActive(2, false);
+  os.startTalk([1, 2], [1, 2]);
+  run(os, 6);
+  assert.equal(os.characters.get(1)!.errand?.kind, 'meeting', 'the sender comes, busy as it is');
+  assert.equal(os.characters.get(2)!.errand?.kind, 'meeting');
+});
+
+test('a conclusion to read: the meeting table\'s notebook lies open with a note', () => {
+  const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
+  const os = new OfficeState({
+    ...layout(),
+    furniture: [
+      ...layout().furniture,
+      { uid: 'meet', type: 'TEST_TABLE', col: 3, row: 4 },
+      { uid: 'nb', type: 'NOTEBOOK', col: 4, row: 5 },
+      chair('m1', 2, 5),
+      chair('m2', 5, 5),
+      chair('m3', 3, 6),
+    ],
+  });
+  run(os, 0.5);
+  const book = () => os.furniture.find((f) => f.x === 4 * 16 && f.y === 5 * 16)!.sprite;
+  const shut = book();
+  os.setConclusions(1);
+  const noted = book();
+  assert.notEqual(noted, shut, 'open, with a note');
+  os.setConclusions(0);
+  assert.equal(book(), shut, 'read: shut again');
 });
 
 test('the letter tray: one letter per call, an agent writing a call walks to it', () => {

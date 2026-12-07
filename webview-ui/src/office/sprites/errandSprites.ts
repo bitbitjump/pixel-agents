@@ -215,3 +215,34 @@ export function closedNotebookSprite(open: SpriteData): SpriteData {
   books.set(open, out);
   return out;
 }
+
+const noted = new WeakMap<SpriteData, SpriteData>();
+
+/** An open notebook with a sticky note on its corner: a conclusion to read. */
+export function notedNotebookSprite(open: SpriteData): SpriteData {
+  const hit = noted.get(open);
+  if (hit) return hit;
+  const out = open.map((row) => [...row]);
+  // The note sits at the top right of the art, overhanging it a little
+  let top = -1;
+  let right = -1;
+  open.forEach((row, y) =>
+    row.forEach((c, x) => {
+      if (!c) return;
+      if (top < 0) top = y;
+      right = Math.max(right, x);
+    }),
+  );
+  if (top < 0) return open;
+  const x0 = Math.min(right - 2, (out[0]?.length ?? TILE) - NOTE_SIZE);
+  const y0 = Math.max(0, top - 2);
+  for (let y = 0; y < NOTE_SIZE; y++) {
+    for (let x = 0; x < NOTE_SIZE; x++) {
+      if (out[y0 + y]?.[x0 + x] === undefined) continue;
+      out[y0 + y][x0 + x] = y === NOTE_SIZE - 1 ? C.noteDark : C.note;
+    }
+  }
+  if (out[y0]?.[x0 + 1] !== undefined) out[y0][x0 + 1] = C.pin;
+  noted.set(open, out);
+  return out;
+}

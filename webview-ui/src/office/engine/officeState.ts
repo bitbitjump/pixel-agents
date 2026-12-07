@@ -37,6 +37,7 @@ import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { isNotAComputer, pairWorkstations, seatsAtDesks } from '../layout/workstations.js';
 import {
   closedNotebookSprite,
+  notedNotebookSprite,
   outboxSprite,
   PHONE_OFF_HOOK_SPRITE,
   type TrayView,
@@ -1064,6 +1065,10 @@ export class OfficeState {
     for (const item of this.layout.furniture) {
       if (!item.type.startsWith(NOTEBOOK_TYPE)) continue;
       const { ids, meeting } = this.notebookOwners(item);
+      if (meeting && this.conclusionsUnread > 0) {
+        open.add(item.uid);
+        continue;
+      }
       const inUse = ids.some((id) => {
         const ch = this.characters.get(id);
         if (!ch) return false;
@@ -1076,25 +1081,37 @@ export class OfficeState {
 
   private shownNotebooks: ReadonlySet<string> = new Set();
 
+  /** Conclusions the user hasn't read: the meeting table's notebook lies open with a note. */
+  private conclusionsUnread = 0;
+  setConclusions(unread: number): void {
+    if (unread === this.conclusionsUnread) return;
+    this.conclusionsUnread = unread;
+    this.rebuildFurnitureInstances();
+  }
+
   /** Shut the notebooks nobody is using. */
   private withNotebooks(instances: FurnitureInstance[], open: ReadonlySet<string>): FurnitureInstance[] {
-    const shut = new Map<SpriteData, string[]>();
+    // Shut, or (the meeting table's, with a conclusion unread) open with a note on it
+    const looks = new Map<SpriteData, Array<{ at: string; look: (s: SpriteData) => SpriteData }>>();
+    const table = this.conclusionsUnread > 0 ? this.meetingTable() : null;
     for (const item of this.layout.furniture) {
-      if (!item.type.startsWith(NOTEBOOK_TYPE) || open.has(item.uid)) continue;
+      if (!item.type.startsWith(NOTEBOOK_TYPE)) continue;
+      const noted = !!table?.tiles.has(`${item.col},${item.row}`);
+      if (open.has(item.uid) && !noted) continue;
       const sprite = getCatalogEntry(item.type)?.sprite;
       if (!sprite) continue;
-      shut.set(sprite, [...(shut.get(sprite) ?? []), `${item.col},${item.row}`]);
+      const look = noted ? notedNotebookSprite : closedNotebookSprite;
+      looks.set(sprite, [...(looks.get(sprite) ?? []), { at: `${item.col},${item.row}`, look }]);
     }
-    if (shut.size === 0) return instances;
+    if (looks.size === 0) return instances;
     return instances.map((inst) => {
-      const at = shut.get(inst.sprite);
-      if (!at) return inst;
+      const here = looks.get(inst.sprite);
+      if (!here) return inst;
       // Same art for every notebook of a turn: told apart by where it stands
       const col = Math.round(inst.x / TILE_SIZE);
       const row = Math.round(inst.y / TILE_SIZE);
-      return at.some((k) => k === `${col},${row}` || k === `${col},${row + 1}`)
-        ? { ...inst, sprite: closedNotebookSprite(inst.sprite) }
-        : inst;
+      const mine = here.find((h) => h.at === `${col},${row}` || h.at === `${col},${row + 1}`);
+      return mine ? { ...inst, sprite: mine.look(inst.sprite) } : inst;
     });
   }
 
@@ -1126,7 +1143,11 @@ export class OfficeState {
     for (const id of present) {
       const ch = this.characters.get(id)!;
       if (ch.errand?.kind === 'phone') continue; // waiting for the user comes first
-      const spot = this.nearestErrand(ch, table.spots);
+      // Working: it stays at its computer — unless it is one of those talking (SendMessage)
+      if (ch.isActive && !waitFor.includes(id)) continue;
+      // A chair first, like an agent dragged to the table; standing only when they're taken
+      const spot =
+        this.nearestErrand(ch, table.spots.filter((t) => t.sit)) ?? this.nearestErrand(ch, table.spots);
       if (spot) this.sendOnErrand(ch, spot, 0);
     }
     const waits = new Map<number, 'told' | 'answering' | 'done'>();
@@ -1134,6 +1155,27 @@ export class OfficeState {
       if (present.includes(id)) waits.set(id, this.characters.get(id)!.isActive ? 'answering' : 'told');
     }
     this.talks.push({ ids: present, waitFor: waits, sec: 0 });
+  }
+
+  /** Agents at the meeting table that have sat there idle: once one starts
+   *  working it goes to its computer — unless it is answering the talk it was
+   *  called to (that IS the talk: it stays until it has answered). */
+  private idleAtMeeting = new Set<number>();
+  private leaveMeetingToWork(): void {
+    const answering = new Set(
+      this.talks.flatMap((t) => [...t.waitFor].filter(([, state]) => state !== 'done').map(([id]) => id)),
+    );
+    for (const ch of this.characters.values()) {
+      if (ch.errand?.kind !== 'meeting' || answering.has(ch.id)) {
+        this.idleAtMeeting.delete(ch.id);
+        continue;
+      }
+      if (!ch.isActive) this.idleAtMeeting.add(ch.id);
+      else if (this.idleAtMeeting.has(ch.id)) {
+        ch.errandDone = true;
+        this.idleAtMeeting.delete(ch.id);
+      }
+    }
   }
 
   private updateTalks(dt: number): void {
@@ -2257,6 +2299,7 @@ export class OfficeState {
     this.updatePhoneLine();
     this.updateWindowWaiters();
     this.updateTalks(dt);
+    this.leaveMeetingToWork();
     this.updateCoffee(dt);
     this.updateWorkClocks(dt);
     const lit = this.litWorkstations();

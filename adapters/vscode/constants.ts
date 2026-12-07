@@ -55,6 +55,15 @@ export const CLAUDE_CHAT_TAB_ENTRYPOINT = 'claude-vscode';
 /** How much of a transcript's end is read to find who wrote its newest record. */
 export const CHAT_TAB_ENTRYPOINT_SCAN_BYTES = 256 * 1024;
 
+// ── Conclusions (agents' discussions, ended) ──
+export const CONCLUSIONS_DIR = 'conclusions';
+export const CONCLUSIONS_POLL_MS = 2_000;
+/** The user's answer to a conclusion: <topic>.reply.md beside it. */
+export const CONCLUSIONS_REPLY_SUFFIX = '.reply.md';
+export const CONCLUSIONS_SEEN_FILE = '.seen.json';
+/** A SendMessage tool status: "-> <recipient>" (claude.ts). */
+export const SEND_MESSAGE_STATUS = /^-> (.+)$/;
+
 // ── Remote office (agents from the user's other machines) ──
 export const REMOTE_OFFICE_CONFIG_FILE = 'remote-office.json';
 export const REMOTE_OFFICE_HOOK_PATH = '/hook';
