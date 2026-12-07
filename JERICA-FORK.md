@@ -41,7 +41,7 @@
 | hook 用完整 node 路徑 | 官方寫 `node "…claude-hook.js"`，PATH 沒有 node 的機器每個事件都失敗（node: not found），辦公室只能猜狀態。改成寫入找到的 node 完整路徑 | `claudeHookEntries.ts` `nodeCommand` |
 | 跨機加入（預設關閉） | 見下方「跨機」 | `adapters/vscode/remoteOffice.ts` |
 
-測試：伺服器端 1062、畫面端 452 全過（`npm run test:server`、`npm run test:webview`）。
+測試：伺服器端 1072、畫面端 459 全過（`npm run test:server`、`npm run test:webview`）。
 
 ## 安裝
 

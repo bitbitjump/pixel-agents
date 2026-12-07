@@ -3,6 +3,38 @@
 >
 > **This is a personal fork, not the original project.** Pixel Agents is made by [pablodelucca](https://github.com/pablodelucca) / [pixel-agents-hq](https://github.com/pixel-agents-hq/pixel-agents) under the MIT license; all credit and copyright belong to them. I only added features for my own use (listed in [JERICA-FORK.md](JERICA-FORK.md), `jerica` branch). It is not affiliated with or endorsed by the original authors. For the official version, use the [original repository](https://github.com/pixel-agents-hq/pixel-agents).
 
+## 這個 fork 新增的功能
+
+> English summary: agents now behave more like office workers (they walk to bookshelves, phones, coffee and meeting tables depending on what they are doing), new interactive furniture connects Claude Code chats with each other and with GitHub Copilot, and a few layout-editor and bug fixes. Details in [JERICA-FORK.md](JERICA-FORK.md).
+
+**小人更像在上班**
+- **工作才坐電腦**：閒著會起身閒晃、去沙發休息；開始工作就回到有電腦的位子。
+- **冒汗與計時**：名牌顯示這一輪做了多久；卡住太久沒動靜就冒汗。
+- **記憶書架**：小人讀寫自己的記憶檔時走到書架前翻書。滑鼠移到書上看記憶名稱，點書打開那個檔。
+- **紅色電話**：要你核准權限或回答問題時，小人走去接電話，電話會響。
+- **正式機安全帽**：指令碰到你設定的正式機位址時，小人戴紅色安全帽。
+- **喝咖啡**：對話在整理（compact）時，小人去咖啡旁休息。
+- **名牌顯示對話標題**：在聊天室打 `/rename` 就會改名牌。
+
+**小人之間、跟 Copilot 傳話**
+- **放在一起＝傳話**：把一隻小人拖到另一隻旁邊，輸入要說的話，對方會收到；兩隻一起走到會議桌。
+- **會議桌**：把小人拖到會議桌入座；點會議桌輸入一句話，同桌的每一位都會收到。
+- **外送箱（信件盒）**：小人想找別人討論時寫一封信，你點「查看」確認後按「集合」，被點名的小人走到會議桌開會。
+- **白板 → Copilot**：小人把要交給 GitHub Copilot 的操作寫在白板上，你按送出才會執行。
+- **窗戶與鴿子**：Copilot 做完後，白鴿帶著回信停在窗台，等回覆的小人會走去接；點窗戶看回信，再交給它。
+- **筆記本**：放在桌上，點它看旁邊小人最後的回覆；放在會議桌上就看這場會議的紀錄。
+
+**操作**
+- **點小人切到它的聊天室**。
+- **抓起小人亂甩**：工作中的小人被拖離電腦，可以選擇中止它。
+- **移動畫面**：右鍵拖曳（佈置模式也可以）、方向鍵移動。
+- **可旋轉的家具**：咖啡、筆記本、信件盒都能旋轉。
+- **跨機（預設關閉）**：其他電腦上的 Claude 聊天室也能出現在同一個辦公室。
+
+**修正**
+- hook 改用完整的 node 路徑：PATH 裡沒有 node 的機器，原本每個事件都會失敗。
+- 修正小人明明閒著卻坐在位子上流汗。
+
 <h1 align="center">
   <a href="https://github.com/pixel-agents-hq/pixel-agents/discussions">
     <img src="webview-ui/public/banner.png" alt="Pixel Agents" width="728">
