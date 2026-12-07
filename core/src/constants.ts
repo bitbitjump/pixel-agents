@@ -39,3 +39,22 @@ export const TRANSPORT_STATE_CONNECTING = 'connecting';
 export const TRANSPORT_STATE_CONNECTED = 'connected';
 export const TRANSPORT_STATE_RECONNECTING = 'reconnecting';
 export const TRANSPORT_STATE_DISCONNECTED = 'disconnected';
+
+/** The word a tool status puts before a memory file's name ("Reading memory x.md"):
+ *  the office walks that agent to a bookshelf. */
+export const MEMORY_STATUS_WORD = 'memory';
+
+/** Ends a tool status whose input names a production host ("Running: ssh … ⚠正式機"):
+ *  the office puts a hard hat on that agent. */
+export const PROD_STATUS_MARK = '⚠正式機';
+
+/** The word a tool status puts before a whiteboard note's name ("Writing whiteboard x.md"):
+ *  the office walks that agent to the whiteboard. */
+export const WHITEBOARD_STATUS_WORD = 'whiteboard';
+/** The whiteboard's folder under ~/.pixel-agents: one .md file per note for the
+ *  user to read and hand to their other agent. */
+export const WHITEBOARD_DIR = 'whiteboard';
+/** Tool statuses on an outbox file say so ("Writing outbox x.md"): the agent walks to the letter tray. */
+export const OUTBOX_STATUS_WORD = 'outbox';
+/** Where an agent leaves a call to talk to other chats: ~/.pixel-agents/outbox/<topic>.md. */
+export const OUTBOX_DIR = 'outbox';

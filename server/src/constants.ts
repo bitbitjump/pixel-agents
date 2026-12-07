@@ -37,6 +37,8 @@ export const DISMISSED_COOLDOWN_MS = 180_000; // 3 minutes
 export const PAUSED_SPAWN_END_MS = 10 * 60_000;
 /** How often paused spawns are checked. */
 export const PAUSED_SPAWN_CHECK_INTERVAL_MS = 30_000;
+/** How often each agent's conversation title (a /rename, else the generated title) is re-read for its label. */
+export const AGENT_TITLE_POLL_INTERVAL_MS = 3_000;
 /** A paused agent's transcript gets its last records (the stop hook's) a
  *  moment before the notice lands; a write later than this after the notice
  *  means the agent resumed. */
@@ -238,3 +240,11 @@ export const NEW_CONVERSATION_TITLE = 'New conversation';
 /** Most agent ids a saved card order keeps. The order is pruned to live agents
  *  on every save, so this only bounds a hand-edited or hostile payload. */
 export const MAX_CARD_ORDER_LENGTH = 1_000;
+
+// ── Production hosts (the office's hard hat) ─────────────────
+/** Hosts whose mention in a tool's input marks it as touching production,
+ *  unless ~/.pixel-agents/prod-hosts.json (a JSON array of strings) lists others. */
+export const DEFAULT_PROD_HOSTS: string[] = [];
+export const PROD_HOSTS_FILE = 'prod-hosts.json';
+/** How long a read of prod-hosts.json is reused. */
+export const PROD_HOSTS_CACHE_MS = 10_000;

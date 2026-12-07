@@ -351,7 +351,10 @@ describe('dist/cli.js entry-point guard', () => {
         hooks: Record<string, Array<{ hooks: Array<{ command: string }> }>>;
       };
       const ourEvents = Object.entries(after.hooks)
-        .filter(([, entries]) => entries.some((e) => e.hooks.some((h) => h.command === ourCommand)))
+        // The install runs our script, by whichever Node path it resolved
+        .filter(([, entries]) =>
+          entries.some((e) => e.hooks.some((h) => h.command.endsWith(ourCommand.slice('node '.length)))),
+        )
         .map(([event]) => event)
         .sort();
       expect(ourEvents).toEqual([...CLAUDE_HOOK_EVENTS].sort());

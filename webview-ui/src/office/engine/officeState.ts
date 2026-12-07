@@ -1,8 +1,15 @@
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
+  AGENT_MEET_LINGER_SEC,
+  CHARACTER_AWAY_FROM_DESK_TILES,
+  CHARACTER_HELD_FRAME_SEC,
+  CHARACTER_HELD_GRIP_PX,
   CHARACTER_HIT_HALF_WIDTH,
   CHARACTER_HIT_HEIGHT,
   CHARACTER_SITTING_OFFSET_PX,
+  COFFEE_MAX_SEC,
+  COFFEE_MIN_SEC,
+  COFFEE_REACH_TILES,
   DISMISS_BUBBLE_FAST_FADE_SEC,
   FURNITURE_ANIM_INTERVAL_SEC,
   GREETER_ID,
@@ -10,8 +17,11 @@ import {
   INACTIVE_SEAT_TIMER_MIN_SEC,
   INACTIVE_SEAT_TIMER_RANGE_SEC,
   MAX_PET_ID_LENGTH,
+  MEMORY_SHELF_MIN_SEC,
   PET_HIT_HALF_WIDTH,
   PET_HIT_HEIGHT,
+  PHONE_RING_FRAME_SEC,
+  TALK_MAX_SEC,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import { contextUsedShare } from '../contextGauge.js';
@@ -24,22 +34,41 @@ import {
   layoutToTileMap,
 } from '../layout/layoutSerializer.js';
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
-import { pairWorkstations } from '../layout/workstations.js';
+import { isNotAComputer, pairWorkstations, seatsAtDesks } from '../layout/workstations.js';
+import {
+  outboxSprite,
+  PHONE_OFF_HOOK_SPRITE,
+  type TrayView,
+  whiteboardSprite,
+} from '../sprites/errandSprites.js';
+import { bookAt, memoryShelfSprite } from '../sprites/memoryShelf.js';
 import { getPetCount, getPetName } from '../sprites/petSpriteData.js';
 import { getLoadedCharacterCount } from '../sprites/spriteData.js';
+import type { WindowLook } from '../sprites/windowBirds.js';
+import { windowLook, windowSprite } from '../sprites/windowBirds.js';
 import type {
   Character,
+  Errand,
+  ErrandKind,
   FurnitureInstance,
   OfficeLayout,
   Pet,
   PlacedFurniture,
   PlacedPet,
   Seat,
+  SpriteData,
   TileType as TileTypeVal,
 } from '../types.js';
 import { CharacterState, Direction, PetState, TILE_SIZE } from '../types.js';
 import { tickBlink } from './blink.js';
-import { createCharacter, restInChair, updateCharacter, updateHelper } from './characters.js';
+import {
+  createCharacter,
+  isSitting,
+  onErrand,
+  restInChair,
+  updateCharacter,
+  updateHelper,
+} from './characters.js';
 import { advanceMatrixEffect, startMatrixEffect } from './matrixEffectState.js';
 import { createPet, updatePet } from './petEntity.js';
 import { anchorTile, closestFreeSeat } from './seatPlacement.js';
@@ -78,8 +107,19 @@ export class OfficeState {
   seats: Map<string, Seat>;
   /** Seat uid → the uid of the PC that seat works at (workstations.ts). */
   seatWorkstations: Map<string, string> = new Map();
+  /** Seats facing a desk (workstations.ts seatsAtDesks): never a sofa for idle agents. */
+  deskSeats: Set<string> = new Set();
   /** The PCs lit in the current furniture instances. */
   private litPcs: ReadonlySet<string> = new Set();
+  /** Memory files the office's agents have: one book each on the memory bookshelves. */
+  private memoryCount = 0;
+  /** The bookshelves lit in the current furniture instances (an agent at its memory). */
+  private litShelves: ReadonlySet<string> = new Set();
+  /** The phone's look in the current furniture instances (phoneLook). */
+  private shownPhone = 'still';
+  private shownWindow = '';
+  /** Copilot has a reply the user hasn't read: its pigeon waits at the window. */
+  private copilotMail = false;
   blockedTiles: Set<string>;
   furniture: FurnitureInstance[];
   walkableTiles: Array<{ col: number; row: number }>;
@@ -88,6 +128,9 @@ export class OfficeState {
   /** Accumulated time for furniture animation frame cycling */
   furnitureAnimTimer = 0;
   private _selectedAgentId: number | null = null;
+  /** The agent the user is holding (dragging with the mouse), or null. Its
+   *  FSM is paused: it dangles at the pointer, legs kicking. */
+  heldAgentId: number | null = null;
   private readonly selectionListeners = new Set<(id: number | null) => void>();
   get selectedAgentId(): number | null {
     return this._selectedAgentId;
@@ -158,8 +201,9 @@ export class OfficeState {
     this.tileMap = layoutToTileMap(this.layout);
     this.seats = layoutToSeats(this.layout.furniture);
     this.seatWorkstations = pairWorkstations(this.seats, this.layout.furniture, getCatalogEntry);
+    this.deskSeats = seatsAtDesks(this.seats, this.layout.furniture, getCatalogEntry);
     this.blockedTiles = getBlockedTiles(this.layout.furniture);
-    this.furniture = layoutToFurnitureInstances(this.layout.furniture);
+    this.furniture = this.withMemoryShelves(layoutToFurnitureInstances(this.layout.furniture));
     this.walkableTiles = getWalkableTiles(this.tileMap, this.blockedTiles);
     // Pets are built last because they need walkableTiles populated for spawn.
     this.rebuildPetsFromLayout(this.layout);
@@ -172,6 +216,7 @@ export class OfficeState {
     this.tileMap = layoutToTileMap(layout);
     this.seats = layoutToSeats(layout.furniture);
     this.seatWorkstations = pairWorkstations(this.seats, layout.furniture, getCatalogEntry);
+    this.deskSeats = seatsAtDesks(this.seats, layout.furniture, getCatalogEntry);
     this.blockedTiles = getBlockedTiles(layout.furniture);
     this.rebuildFurnitureInstances();
     this.walkableTiles = getWalkableTiles(this.tileMap, this.blockedTiles);
@@ -310,10 +355,12 @@ export class OfficeState {
 
   /** Temporarily unblock a character's own seat, run fn, then re-block */
   private withOwnSeatUnblocked<T>(ch: Character, fn: () => T): T {
-    const key = this.ownSeatKey(ch);
-    if (key) this.blockedTiles.delete(key);
+    // Its own seat, and the chair its errand sits it in (a sofa, a meeting chair)
+    const keys = [this.ownSeatKey(ch)];
+    if (ch.errand?.sit) keys.push(`${ch.errand.col},${ch.errand.row}`);
+    const opened = keys.filter((k): k is string => k !== null && this.blockedTiles.delete(k));
     const result = fn();
-    if (key) this.blockedTiles.add(key);
+    for (const k of opened) this.blockedTiles.add(k);
     return result;
   }
 
@@ -605,6 +652,7 @@ export class OfficeState {
   }
 
   removeAgent(id: number): void {
+    if (this.heldAgentId === id) this.heldAgentId = null;
     const ch = this.characters.get(id);
     if (!ch) return;
     if (ch.matrixEffect === 'despawn') return; // already despawning
@@ -749,6 +797,309 @@ export class OfficeState {
         ch.seatTimer = INACTIVE_SEAT_TIMER_MIN_SEC + Math.random() * INACTIVE_SEAT_TIMER_RANGE_SEC;
       }
     }
+  }
+
+  /**
+   * A free seat away from any desk (a sofa, a lone chair: not facing a desk,
+   * so no computer) for an idle agent to rest on, and the path there. Skips every
+   * agent's work seat and seats another agent is resting on or heading to.
+   */
+  loungeSpot(
+    ch: Character,
+  ): { seat: Seat; path: Array<{ col: number; row: number }> } | null {
+    const taken = new Set<string>();
+    for (const c of this.characters.values()) {
+      if (c.seatId) taken.add(c.seatId);
+      if (c.loungeSeatId) taken.add(c.loungeSeatId);
+    }
+    const free = [...this.seats.values()].filter(
+      (s) =>
+        !s.assigned &&
+        !taken.has(s.uid) &&
+        !this.seatWorkstations.has(s.uid) &&
+        !this.deskSeats.has(s.uid),
+    );
+    for (let i = free.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [free[i], free[j]] = [free[j], free[i]];
+    }
+    for (const seat of free) {
+      const key = `${seat.seatCol},${seat.seatRow}`;
+      const wasBlocked = this.blockedTiles.delete(key);
+      const path = findPath(
+        ch.tileCol,
+        ch.tileRow,
+        seat.seatCol,
+        seat.seatRow,
+        this.tileMap,
+        this.blockedTiles,
+      );
+      if (wasBlocked) this.blockedTiles.add(key);
+      if (path.length > 0) return { seat, path };
+    }
+    return null;
+  }
+
+  /** Pick an agent up: it leaves its tile and follows the pointer. */
+  pickUp(agentId: number, worldX: number, worldY: number): boolean {
+    const ch = this.characters.get(agentId);
+    if (!ch || ch.isSubagent || ch.matrixEffect) return false;
+    this.heldAgentId = agentId;
+    this.breakCameraFollow();
+    ch.loungeSeatId = null;
+    // Picked up: whatever errand it was on is off (a coffee ends; the phone calls it back)
+    ch.compactingSec = 0;
+    ch.errand = null;
+    ch.path = [];
+    ch.moveProgress = 0;
+    ch.state = CharacterState.WALK;
+    ch.dir = Direction.DOWN;
+    ch.frame = 0;
+    ch.frameTimer = 0;
+    this.moveHeld(worldX, worldY);
+    return true;
+  }
+
+  /** Move the held agent with the pointer, facing the way it is swung. */
+  moveHeld(worldX: number, worldY: number): void {
+    const ch = this.heldAgentId !== null ? this.characters.get(this.heldAgentId) : undefined;
+    if (!ch) return;
+    const x = worldX;
+    const y = worldY + CHARACTER_HELD_GRIP_PX;
+    if (x < ch.x - 1) ch.dir = Direction.LEFT;
+    else if (x > ch.x + 1) ch.dir = Direction.RIGHT;
+    ch.x = x;
+    ch.y = y;
+  }
+
+  /**
+   * Put the held agent down on the walkable tile nearest the drop point. A
+   * working agent walks back to its seat. Returns whether a working agent was
+   * put down away from its computer (CHARACTER_AWAY_FROM_DESK_TILES or more
+   * from its seat), so the caller can offer to interrupt it.
+   */
+  drop(): {
+    agentId: number;
+    awayFromDesk: boolean;
+    nextToId: number | null;
+    meeting: boolean;
+  } | null {
+    const id = this.heldAgentId;
+    this.heldAgentId = null;
+    const ch = id !== null ? this.characters.get(id) : undefined;
+    if (id === null || !ch) return null;
+    // Where it was let go: the pointer (its head) and its feet below it
+    const col = Math.floor(ch.x / TILE_SIZE);
+    const droppedAt = [
+      { col, row: Math.floor((ch.y - CHARACTER_HELD_GRIP_PX) / TILE_SIZE) },
+      { col, row: Math.floor(ch.y / TILE_SIZE) },
+    ];
+    let best: { col: number; row: number } | null = null;
+    let bestDist = Infinity;
+    for (const t of this.walkableTiles) {
+      const dx = t.col * TILE_SIZE + TILE_SIZE / 2 - ch.x;
+      const dy = t.row * TILE_SIZE + TILE_SIZE / 2 - ch.y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+    if (best) {
+      ch.tileCol = best.col;
+      ch.tileRow = best.row;
+    }
+    ch.x = ch.tileCol * TILE_SIZE + TILE_SIZE / 2;
+    ch.y = ch.tileRow * TILE_SIZE + TILE_SIZE / 2;
+    ch.state = CharacterState.IDLE;
+    ch.dir = Direction.DOWN;
+    ch.frame = 0;
+    ch.frameTimer = 0;
+    ch.wanderTimer = 1;
+    const seat = ch.seatId ? this.seats.get(ch.seatId) : undefined;
+    const awayFromDesk =
+      ch.isActive &&
+      seat !== undefined &&
+      Math.max(Math.abs(seat.seatCol - ch.tileCol), Math.abs(seat.seatRow - ch.tileRow)) >=
+        CHARACTER_AWAY_FROM_DESK_TILES;
+    // Put down at the meeting table: it takes a place there and stays for the meeting
+    const table = this.meetingTable();
+    if (table && droppedAt.some((t) => nearTiles(t, table.tiles))) {
+      const spot =
+        this.nearestErrand(ch, table.spots.filter((t) => t.sit)) ??
+        this.nearestErrand(ch, table.spots);
+      if (spot) {
+        this.sendOnErrand(ch, spot, 0);
+        return { agentId: id, awayFromDesk: false, nextToId: null, meeting: true };
+      }
+    }
+    // Put down right beside another agent: the two meet (the caller asks what
+    // to pass on). It turns to face the other and lingers a while.
+    let nextToId: number | null = null;
+    for (const other of this.characters.values()) {
+      if (other.id === id || other.isSubagent || other.matrixEffect) continue;
+      const dc = other.tileCol - ch.tileCol;
+      const dr = other.tileRow - ch.tileRow;
+      if (Math.max(Math.abs(dc), Math.abs(dr)) > 1) continue;
+      nextToId = other.id;
+      if (Math.abs(dc) >= Math.abs(dr)) ch.dir = dc > 0 ? Direction.RIGHT : Direction.LEFT;
+      else ch.dir = dr > 0 ? Direction.DOWN : Direction.UP;
+      ch.wanderTimer = AGENT_MEET_LINGER_SEC;
+      break;
+    }
+    if (ch.isActive) this.sendToSeat(id);
+    return {
+      agentId: id,
+      awayFromDesk: awayFromDesk && nextToId === null,
+      nextToId,
+      meeting: false,
+    };
+  }
+
+  /** The meeting table: a table with no computer on it and at least
+   *  MEETING_MIN_CHAIRS chairs around it (the one with the most). Its places
+   *  are those chairs, then the free tiles beside it. Cached per layout. */
+  private meetingCache: { layout: OfficeLayout; table: MeetingTable | null } | null = null;
+  meetingTable(): MeetingTable | null {
+    if (this.meetingCache?.layout === this.layout) return this.meetingCache.table;
+    const tilesOf = (item: PlacedFurniture, w: number, h: number) => {
+      const t: string[] = [];
+      for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) t.push(`${item.col + dc},${item.row + dr}`);
+      return t;
+    };
+    const pcTiles = new Set<string>();
+    for (const item of this.layout.furniture) {
+      const entry = getCatalogEntry(item.type);
+      if (entry?.category !== 'electronics' || isNotAComputer(item.type)) continue;
+      for (const t of tilesOf(item, entry.footprintW, entry.footprintH)) pcTiles.add(t);
+    }
+    let best: MeetingTable | null = null;
+    for (const item of this.layout.furniture) {
+      const entry = getCatalogEntry(item.type);
+      if (!entry?.isDesk) continue;
+      const tiles = new Set(tilesOf(item, entry.footprintW, entry.footprintH));
+      if ([...tiles].some((t) => pcTiles.has(t))) continue;
+      const chairs = [...this.seats.values()].filter(
+        (s) => !tiles.has(`${s.seatCol},${s.seatRow}`) && nearTiles({ col: s.seatCol, row: s.seatRow }, tiles),
+      );
+      if (chairs.length < MEETING_MIN_CHAIRS || (best && chairs.length <= best.chairs)) continue;
+      const spots: Errand[] = chairs.map((s) => ({
+        kind: 'meeting',
+        col: s.seatCol,
+        row: s.seatRow,
+        dir: s.facingDir,
+        uid: item.uid,
+        sit: true,
+      }));
+      for (const key of tiles) {
+        const [c, r] = key.split(',').map(Number);
+        const beside: Array<[number, number, Direction]> = [
+          [0, -1, Direction.DOWN],
+          [0, 1, Direction.UP],
+          [-1, 0, Direction.RIGHT],
+          [1, 0, Direction.LEFT],
+        ];
+        for (const [dc, dr, dir] of beside) {
+          const col = c + dc;
+          const row = r + dr;
+          if (tiles.has(`${col},${row}`) || !isWalkable(col, row, this.tileMap, this.blockedTiles)) continue;
+          if (spots.some((s) => s.col === col && s.row === row)) continue;
+          spots.push({ kind: 'meeting', col, row, dir, uid: item.uid, sit: false });
+        }
+      }
+      best = { uid: item.uid, tiles, spots, chairs: chairs.length };
+    }
+    this.meetingCache = { layout: this.layout, table: best };
+    return best;
+  }
+
+  /** The agents at the meeting table, if a world point is on it. */
+  meetingAt(worldX: number, worldY: number): number[] | null {
+    const table = this.meetingTable();
+    if (!table || this.furnitureAt(worldX, worldY, () => true, table.uid) === null) return null;
+    return [...this.characters.values()]
+      .filter((c) => c.errand?.kind === 'meeting')
+      .map((c) => c.id);
+  }
+
+  /** A notebook under a world point: whose replies it shows. On the meeting
+   *  table it is the meeting's (the agents there now; none = the last meeting),
+   *  elsewhere the agent in the nearest occupied seat within reach. */
+  notebookAt(worldX: number, worldY: number): { ids: number[]; meeting: boolean } | null {
+    const uid = this.furnitureAt(worldX, worldY, (t) => t.startsWith(NOTEBOOK_TYPE));
+    if (uid === null) return null;
+    const item = this.layout.furniture.find((f) => f.uid === uid);
+    if (!item) return null;
+    const table = this.meetingTable();
+    if (table?.tiles.has(`${item.col},${item.row}`)) {
+      const ids = [...this.characters.values()]
+        .filter((c) => c.errand?.kind === 'meeting')
+        .map((c) => c.id);
+      return { ids, meeting: true };
+    }
+    let best: { id: number; dist: number } | null = null;
+    for (const ch of this.characters.values()) {
+      if (ch.isSubagent || !ch.seatId) continue;
+      const seat = this.seats.get(ch.seatId);
+      if (!seat) continue;
+      const dist = Math.max(Math.abs(seat.seatCol - item.col), Math.abs(seat.seatRow - item.row));
+      if (dist <= NOTEBOOK_REACH_TILES && (!best || dist < best.dist)) best = { id: ch.id, dist };
+    }
+    return { ids: best ? [best.id] : [], meeting: false };
+  }
+
+  /** The message went out: everyone at the meeting table goes back. */
+  endMeeting(ids: number[]): void {
+    for (const id of ids) {
+      const ch = this.characters.get(id);
+      if (ch?.errand?.kind === 'meeting') ch.errandDone = true;
+    }
+  }
+
+  /** Talks at the meeting table: who sits there, and those it waits to hear
+   *  from (each: has it started answering, has it finished). */
+  private talks: Array<{ ids: number[]; waitFor: Map<number, 'told' | 'answering' | 'done'>; sec: number }> =
+    [];
+
+  /** Agents talk at the meeting table (a message passed, or a call the user
+   *  gathered): all go and sit there until everyone in `waitFor` has
+   *  answered (its turn ran and ended), or TALK_MAX_SEC. */
+  startTalk(ids: number[], waitFor: number[]): void {
+    const table = this.meetingTable();
+    if (!table) return;
+    const present = ids.filter((id) => {
+      const ch = this.characters.get(id);
+      return ch && !ch.isSubagent && !ch.matrixEffect;
+    });
+    if (present.length === 0) return;
+    this.talks = this.talks.filter((t) => !t.ids.some((id) => present.includes(id)));
+    for (const id of present) {
+      const ch = this.characters.get(id)!;
+      if (ch.errand?.kind === 'phone') continue; // waiting for the user comes first
+      const spot = this.nearestErrand(ch, table.spots);
+      if (spot) this.sendOnErrand(ch, spot, 0);
+    }
+    const waits = new Map<number, 'told' | 'answering' | 'done'>();
+    for (const id of waitFor) {
+      if (present.includes(id)) waits.set(id, this.characters.get(id)!.isActive ? 'answering' : 'told');
+    }
+    this.talks.push({ ids: present, waitFor: waits, sec: 0 });
+  }
+
+  private updateTalks(dt: number): void {
+    if (this.talks.length === 0) return;
+    this.talks = this.talks.filter((t) => {
+      t.sec += dt;
+      for (const [id, state] of t.waitFor) {
+        const ch = this.characters.get(id);
+        if (!ch) t.waitFor.set(id, 'done');
+        else if (state === 'told' && ch.isActive) t.waitFor.set(id, 'answering');
+        else if (state === 'answering' && !ch.isActive) t.waitFor.set(id, 'done');
+      }
+      const over = [...t.waitFor.values()].every((s) => s === 'done') || t.sec >= TALK_MAX_SEC;
+      if (over) this.endMeeting(t.ids);
+      return !over;
+    });
   }
 
   /** Walk an agent to an arbitrary walkable tile (right-click command) */
@@ -906,9 +1257,46 @@ export class OfficeState {
     return this.subagentIdMap.get(`${parentAgentId}:${parentToolId}`) ?? null;
   }
 
-  setAgentActive(id: number, active: boolean): void {
+  /**
+   * Work happens at a computer: an agent starting work whose seat has no PC
+   * (a sofa, a bench, a lone chair) moves to the nearest free seat that has
+   * one and keeps it. Returns whether the seat changed (the caller saves seats).
+   */
+  private moveToWorkstation(ch: Character): boolean {
+    if (ch.isSubagent || (ch.seatId && this.seatWorkstations.has(ch.seatId))) return false;
+    let best: Seat | null = null;
+    let bestDist = Infinity;
+    for (const seat of this.seats.values()) {
+      if (seat.assigned || !this.seatWorkstations.has(seat.uid)) continue;
+      const d = Math.abs(seat.seatCol - ch.tileCol) + Math.abs(seat.seatRow - ch.tileRow);
+      if (d < bestDist) {
+        bestDist = d;
+        best = seat;
+      }
+    }
+    if (!best) return false;
+    if (ch.seatId) {
+      const old = this.seats.get(ch.seatId);
+      if (old) old.assigned = false;
+    }
+    best.assigned = true;
+    ch.seatId = best.uid;
+    ch.loungeSeatId = null;
+    // Sitting at the old seat: stand up, so the FSM walks it to the new one
+    if (ch.state === CharacterState.TYPE) {
+      ch.state = CharacterState.IDLE;
+      ch.frame = 0;
+      ch.frameTimer = 0;
+    }
+    return true;
+  }
+
+  /** Returns whether the agent moved to a seat with a computer (save seats). */
+  setAgentActive(id: number, active: boolean): boolean {
     const ch = this.characters.get(id);
+    let moved = false;
     if (ch) {
+      if (active) moved = this.moveToWorkstation(ch);
       const turnEnded = !active && ch.isActive;
       ch.isActive = active;
       // Only a turn that just ended stands the agent up: one already at rest
@@ -922,6 +1310,7 @@ export class OfficeState {
       }
       this.rebuildFurnitureInstances();
     }
+    return moved;
   }
 
   /** Start an agent at rest: not working, and seated for a usual rest when it has a chair
@@ -954,13 +1343,552 @@ export class OfficeState {
     return lit;
   }
 
-  /** Rebuild furniture instances with auto-state applied (a working agent's PC turns ON) */
-  private rebuildFurnitureInstances(lit = this.litWorkstations()): void {
-    this.litPcs = lit;
-    if (lit.size === 0) {
-      this.furniture = layoutToFurnitureInstances(this.layout.furniture);
+  /** The furniture agents are at on errands of a kind (a bookshelf lights up while read). */
+  private errandFurniture(kind: ErrandKind): Set<string> {
+    const at = new Set<string>();
+    for (const ch of this.characters.values()) {
+      if (ch.errand?.kind === kind && onErrand(ch)) at.add(ch.errand.uid);
+    }
+    return at;
+  }
+
+  private readingShelves(): Set<string> {
+    return this.errandFurniture('memory');
+  }
+
+  /** The memory files the agents have (one book each on the memory bookshelves). */
+  setMemoryCount(count: number, books: MemoryBook[] = []): void {
+    this.memoryBooks = books;
+    if (count === this.memoryCount) return;
+    this.memoryCount = count;
+    this.rebuildFurnitureInstances();
+  }
+
+  /** The memory files, in the order their books stand on the shelf. */
+  private memoryBooks: MemoryBook[] = [];
+
+  /** The memory book under a world point, on any memory bookshelf. */
+  bookAt(worldX: number, worldY: number): MemoryBook | null {
+    for (const item of this.layout.furniture) {
+      if (item.type !== MEMORY_SHELF_TYPE) continue;
+      const i = bookAt(
+        Math.floor(worldX - item.col * TILE_SIZE),
+        Math.floor(worldY - item.row * TILE_SIZE),
+        this.memoryCount,
+      );
+      if (i !== null) return this.memoryBooks[i] ?? null;
+    }
+    return null;
+  }
+
+  /** The bookshelf under a world point, if any: a click there opens the memory. */
+  bookshelfAt(worldX: number, worldY: number): string | null {
+    for (const item of this.layout.furniture) {
+      if (!isBookshelf(item.type)) continue;
+      const entry = getCatalogEntry(item.type);
+      if (!entry) continue;
+      const x = item.col * TILE_SIZE;
+      const y = item.row * TILE_SIZE;
+      const w = entry.sprite[0]?.length ?? 0;
+      if (worldX >= x && worldX < x + w && worldY >= y && worldY < y + entry.sprite.length) {
+        return item.uid;
+      }
+    }
+    return null;
+  }
+
+  /** The nearest of `spots` that no one else's errand holds and that `ch` can walk to. */
+  private nearestErrand(ch: Character, spots: Errand[]): Errand | null {
+    const taken = new Set<string>();
+    for (const c of this.characters.values()) {
+      if (c !== ch && c.errand) taken.add(`${c.errand.col},${c.errand.row}`);
+      if (c !== ch && c.loungeSeatId) {
+        const seat = this.seats.get(c.loungeSeatId);
+        if (seat) taken.add(`${seat.seatCol},${seat.seatRow}`);
+      }
+    }
+    let best: { spot: Errand; len: number } | null = null;
+    for (const spot of spots) {
+      const key = `${spot.col},${spot.row}`;
+      if (taken.has(key)) continue;
+      const here = ch.tileCol === spot.col && ch.tileRow === spot.row;
+      let len = 0;
+      if (!here) {
+        // A seat's tile is blocked to everyone but its sitter: open it for the walk
+        const wasBlocked = spot.sit && this.blockedTiles.delete(key);
+        len = findPath(
+          ch.tileCol,
+          ch.tileRow,
+          spot.col,
+          spot.row,
+          this.tileMap,
+          this.blockedTiles,
+        ).length;
+        if (wasBlocked) this.blockedTiles.add(key);
+        if (len === 0) continue;
+      }
+      if (!best || len < best.len) best = { spot, len };
+    }
+    return best?.spot ?? null;
+  }
+
+  /** In front of each bookshelf (or whiteboard), facing it. */
+  private shelfErrands(kind: 'memory' | 'whiteboard' | 'window' = 'memory'): Errand[] {
+    const spots: Errand[] = [];
+    const isTarget =
+      kind === 'memory'
+        ? isBookshelf
+        : (t: string) => t === (kind === 'window' ? WINDOW_TYPE : WHITEBOARD_TYPE);
+    for (const item of this.layout.furniture) {
+      if (!isTarget(item.type)) continue;
+      const entry = getCatalogEntry(item.type);
+      if (!entry) continue;
+      const below = item.row + entry.footprintH;
+      for (let col = item.col; col < item.col + entry.footprintW; col++) {
+        // At the window an agent stands a tile back: right under it, its head
+        // would hide the sill and the pigeon on it
+        const rows = kind === 'window' ? [below + 1, below] : [below];
+        const row = rows.find((r) => isWalkable(col, r, this.tileMap, this.blockedTiles));
+        if (row === undefined) continue;
+        spots.push({ kind, col, row, dir: Direction.UP, uid: item.uid, sit: false });
+      }
+    }
+    return spots;
+  }
+
+  /** Around each coffee: a free sofa or chair not at a desk (sit), or a tile beside it (stand). */
+  private coffeeErrands(): Errand[] {
+    const spots: Errand[] = [];
+    for (const item of this.layout.furniture) {
+      if (!item.type.startsWith(COFFEE_TYPE)) continue;
+      for (const seat of this.seats.values()) {
+        if (seat.assigned || this.deskSeats.has(seat.uid) || this.seatWorkstations.has(seat.uid)) {
+          continue;
+        }
+        const d = Math.max(Math.abs(seat.seatCol - item.col), Math.abs(seat.seatRow - item.row));
+        if (d > COFFEE_REACH_TILES) continue;
+        spots.push({
+          kind: 'coffee',
+          col: seat.seatCol,
+          row: seat.seatRow,
+          dir: seat.facingDir,
+          uid: item.uid,
+          sit: true,
+        });
+      }
+      const beside: Array<[number, number, Direction]> = [
+        [0, 1, Direction.UP],
+        [0, -1, Direction.DOWN],
+        [1, 0, Direction.LEFT],
+        [-1, 0, Direction.RIGHT],
+      ];
+      for (const [dc, dr, dir] of beside) {
+        const col = item.col + dc;
+        const row = item.row + dr;
+        if (!isWalkable(col, row, this.tileMap, this.blockedTiles)) continue;
+        spots.push({ kind: 'coffee', col, row, dir, uid: item.uid, sit: false });
+      }
+    }
+    return spots;
+  }
+
+  /** The phone: the PHONE furniture (the first one, when there are several).
+   *  Whoever answers stands behind it, facing you (the nearest free tile up
+   *  its column, past the table it stands on); the rest queue behind them.
+   *  Cached per layout. */
+  private phoneCache: { layout: OfficeLayout; phone: Phone | null } | null = null;
+  private phone(): Phone | null {
+    if (this.phoneCache?.layout === this.layout) return this.phoneCache.phone;
+    let phone: Phone | null = null;
+    const item = this.layout.furniture.find((f) => f.type === PHONE_TYPE);
+    if (item) {
+      let caller: { col: number; row: number } | null = null;
+      for (let row = item.row - 1; row >= item.row - PHONE_CALLER_REACH_TILES && !caller; row--) {
+        if (isWalkable(item.col, row, this.tileMap, this.blockedTiles)) caller = { col: item.col, row };
+      }
+      for (const [dc, dr] of [[-1, 0], [1, 0], [0, 1]]) {
+        if (caller) break;
+        const col = item.col + dc;
+        const row = item.row + dr;
+        if (isWalkable(col, row, this.tileMap, this.blockedTiles)) caller = { col, row };
+      }
+      if (caller) phone = { uid: item.uid, caller, x: item.col * TILE_SIZE, y: item.row * TILE_SIZE };
+    }
+    this.phoneCache = { layout: this.layout, phone };
+    return phone;
+  }
+
+  /** The spots of a line of `n` at the phone: the caller's, then straight back, then nearest free. */
+  private phoneSpots(phone: Phone, n: number): Errand[] {
+    const tiles: Array<{ col: number; row: number }> = [phone.caller];
+    const seen = new Set([`${phone.caller.col},${phone.caller.row}`]);
+    const add = (col: number, row: number) => {
+      const key = `${col},${row}`;
+      if (seen.has(key) || !isWalkable(col, row, this.tileMap, this.blockedTiles)) return false;
+      seen.add(key);
+      tiles.push({ col, row });
+      return true;
+    };
+    for (let row = phone.caller.row - 1; tiles.length < n && add(phone.caller.col, row); row--);
+    for (let i = 0; tiles.length < n && i < tiles.length; i++) {
+      const t = tiles[i];
+      add(t.col, t.row - 1);
+      add(t.col - 1, t.row);
+      add(t.col + 1, t.row);
+      add(t.col, t.row + 1);
+    }
+    return tiles.slice(0, n).map((t) => ({
+      kind: 'phone' as const,
+      col: t.col,
+      row: t.row,
+      dir: Direction.DOWN,
+      uid: phone.uid,
+      sit: false,
+    }));
+  }
+
+  /** Agents waiting for the user, in the order they started waiting: the first
+   *  is on the phone, the rest queue behind. */
+  phoneLine: number[] = [];
+
+  private updatePhoneLine(): void {
+    const waiting = (ch: Character) =>
+      !ch.isSubagent && !ch.matrixEffect && (ch.bubbleType === 'permission' || !!ch.asking);
+    const line = this.phoneLine.filter((id) => {
+      const ch = this.characters.get(id);
+      return ch !== undefined && waiting(ch);
+    });
+    for (const ch of this.characters.values()) {
+      if (waiting(ch) && !line.includes(ch.id)) line.push(ch.id);
+    }
+    this.phoneLine = line;
+    for (const ch of this.characters.values()) {
+      ch.onPhone = false;
+      if (ch.errand?.kind === 'phone' && !line.includes(ch.id)) {
+        ch.errand = null; // answered: back to work
+      }
+    }
+    const phone = this.phone();
+    if (!phone || line.length === 0) return;
+    const spots = this.phoneSpots(phone, line.length);
+    line.forEach((id, i) => {
+      const ch = this.characters.get(id)!;
+      const spot = spots[i];
+      if (!spot || id === this.heldAgentId) return;
+      const e = ch.errand;
+      if (!e || e.kind !== 'phone' || e.col !== spot.col || e.row !== spot.row) {
+        this.sendOnErrand(ch, spot, 0);
+      }
+      ch.onPhone = i === 0 && onErrand(ch);
+    });
+  }
+
+  private sendOnErrand(ch: Character, errand: Errand, minSec: number): void {
+    ch.errand = errand;
+    ch.errandSec = minSec;
+    ch.errandDone = false;
+    ch.loungeSeatId = null;
+  }
+
+  /** Compacting agents go for a coffee, and come back when it's done. */
+  private updateCoffee(dt: number): void {
+    for (const ch of this.characters.values()) {
+      if (!ch.compactingSec) {
+        if (ch.errand?.kind === 'coffee') ch.errandDone = true;
+        continue;
+      }
+      ch.compactingSec = Math.max(0, ch.compactingSec - dt);
+      if (ch.errand?.kind === 'phone' || ch.errand?.kind === 'coffee') continue;
+      // A sofa first (the lounge), standing by a coffee only when they're all taken
+      const spots = this.coffeeErrands();
+      const spot =
+        this.nearestErrand(ch, spots.filter((s) => s.sit)) ?? this.nearestErrand(ch, spots);
+      if (spot) this.sendOnErrand(ch, spot, COFFEE_MIN_SEC);
+    }
+  }
+
+  /** How long each agent has worked this turn, and how long since it last made progress. */
+  private updateWorkClocks(dt: number): void {
+    for (const ch of this.characters.values()) {
+      if (!ch.isActive || ch.isSubagent) {
+        ch.workSec = 0;
+        ch.stuckSec = 0;
+        continue;
+      }
+      ch.workSec = (ch.workSec ?? 0) + dt;
+      // Waiting for you, or compacting, is not being stuck
+      const waiting = ch.bubbleType === 'permission' || ch.asking || (ch.compactingSec ?? 0) > 0;
+      ch.stuckSec = waiting ? 0 : (ch.stuckSec ?? 0) + dt;
+    }
+  }
+
+  /** A tool started or ended: the agent is getting somewhere. */
+  noteProgress(id: number): void {
+    const ch = this.characters.get(id);
+    if (ch) ch.stuckSec = 0;
+  }
+
+  /** An agent starts reading or writing a memory file: it walks to a bookshelf. */
+  startMemory(id: number): void {
+    const ch = this.characters.get(id);
+    if (!ch || ch.isSubagent) return;
+    if (ch.errand) {
+      if (ch.errand.kind === 'memory') ch.errandDone = false;
+      return; // the phone and the coffee come first
+    }
+    const spot = this.nearestErrand(ch, this.shelfErrands());
+    if (spot) this.sendOnErrand(ch, spot, MEMORY_SHELF_MIN_SEC);
+  }
+
+  /** Its memory tool is done: back to its seat once it has stood there a moment. */
+  endMemory(id: number): void {
+    const ch = this.characters.get(id);
+    const kind = ch?.errand?.kind;
+    if (kind === 'memory' || kind === 'whiteboard' || kind === 'outbox') ch!.errandDone = true;
+  }
+
+  /** An agent pins a note on the whiteboard: it walks there to write it. */
+  startWhiteboard(id: number): void {
+    const ch = this.characters.get(id);
+    if (!ch || ch.isSubagent) return;
+    if (ch.errand) {
+      if (ch.errand.kind === 'whiteboard') ch.errandDone = false;
       return;
     }
+    const spot = this.nearestErrand(ch, this.shelfErrands('whiteboard'));
+    if (spot) this.sendOnErrand(ch, spot, MEMORY_SHELF_MIN_SEC);
+  }
+
+  /** An agent leaves a call in the outbox: it walks to the letter tray to drop it. */
+  startOutbox(id: number): void {
+    const ch = this.characters.get(id);
+    if (!ch || ch.isSubagent) return;
+    if (ch.errand) {
+      if (ch.errand.kind === 'outbox') ch.errandDone = false;
+      return;
+    }
+    const spot = this.nearestErrand(ch, this.trayErrands());
+    if (spot) this.sendOnErrand(ch, spot, MEMORY_SHELF_MIN_SEC);
+  }
+
+  /** Beside each letter tray (it stands on a desk): the free tiles around it, facing it. */
+  private trayErrands(): Errand[] {
+    const spots: Errand[] = [];
+    const around: Array<[number, number, Direction]> = [
+      [0, 1, Direction.UP],
+      [0, -1, Direction.DOWN],
+      [-1, 0, Direction.RIGHT],
+      [1, 0, Direction.LEFT],
+    ];
+    for (const item of this.layout.furniture) {
+      if (!isOutboxType(item.type)) continue;
+      for (const [dc, dr, dir] of around) {
+        const col = item.col + dc;
+        const row = item.row + dr;
+        if (!isWalkable(col, row, this.tileMap, this.blockedTiles)) continue;
+        spots.push({ kind: 'outbox', col, row, dir, uid: item.uid, sit: false });
+      }
+    }
+    return spots;
+  }
+
+  /** Calls waiting in the outbox: one letter each in the tray. */
+  private outboxLetters = 0;
+  setOutboxLetters(count: number): void {
+    if (count === this.outboxLetters) return;
+    this.outboxLetters = count;
+    this.rebuildFurnitureInstances();
+  }
+
+  /** A letter tray under a world point, if any: a click there opens the outbox. */
+  outboxAt(worldX: number, worldY: number): string | null {
+    return this.furnitureAt(worldX, worldY, isOutboxType);
+  }
+
+  /** The letters in the trays. */
+  private withOutbox(instances: FurnitureInstance[]): FurnitureInstance[] {
+    if (this.outboxLetters === 0) return instances;
+    const swaps = new Map<SpriteData, SpriteData>();
+    for (const [type, view] of OUTBOX_VIEWS) {
+      const entry = getCatalogEntry(type);
+      if (entry) swaps.set(entry.sprite, outboxSprite(entry.sprite, this.outboxLetters, view));
+    }
+    return instances.map((inst) => {
+      const tray = swaps.get(inst.sprite);
+      return tray ? { ...inst, sprite: tray } : inst;
+    });
+  }
+
+
+  /** Notes waiting on the whiteboard: one sticky note each. */
+  private whiteboardNotes = 0;
+  setWhiteboardNotes(count: number): void {
+    if (count === this.whiteboardNotes) return;
+    this.whiteboardNotes = count;
+    this.rebuildFurnitureInstances();
+  }
+
+  /** The whiteboard under a world point, if any: a click there shows its notes. */
+  whiteboardAt(worldX: number, worldY: number): string | null {
+    return this.furnitureAt(worldX, worldY, (t) => t === WHITEBOARD_TYPE);
+  }
+
+  private furnitureAt(
+    worldX: number,
+    worldY: number,
+    match: (type: string) => boolean,
+    uid?: string,
+  ): string | null {
+    for (const item of this.layout.furniture) {
+      if (!match(item.type) || (uid !== undefined && item.uid !== uid)) continue;
+      const entry = getCatalogEntry(item.type);
+      if (!entry) continue;
+      const x = item.col * TILE_SIZE;
+      const y = item.row * TILE_SIZE;
+      const w = entry.sprite[0]?.length ?? 0;
+      if (worldX >= x && worldX < x + w && worldY >= y && worldY < y + entry.sprite.length) {
+        return item.uid;
+      }
+    }
+    return null;
+  }
+
+  /** It asked the user a question (AskUserQuestion) and waits: to the phone. */
+  setAsking(id: number, asking: boolean): void {
+    const ch = this.characters.get(id);
+    if (ch) ch.asking = asking;
+  }
+
+  /** Its conversation is being compacted: a coffee break until it's done. */
+  setCompacting(id: number, compacting: boolean): void {
+    const ch = this.characters.get(id);
+    if (ch) ch.compactingSec = compacting ? COFFEE_MAX_SEC : 0;
+  }
+
+  /** Its turn touched a production host: a hard hat until the turn ends. */
+  setHardHat(id: number, on: boolean): void {
+    const ch = this.characters.get(id);
+    if (ch) ch.hardHat = on;
+  }
+
+  /** The phone's look: still, ringing (two shake frames), or its receiver lifted. */
+  private phoneLook(): string {
+    if (this.phoneLine.length === 0) return 'still';
+    const first = this.characters.get(this.phoneLine[0]);
+    if (first?.onPhone) return 'off';
+    return Math.floor(this.furnitureAnimTimer / PHONE_RING_FRAME_SEC) % 2 ? 'ring1' : 'ring0';
+  }
+
+  /** Rebuild furniture instances with auto-state applied (a working agent's PC turns ON,
+   *  the memory bookshelves show their books and light up while read) */
+  private rebuildFurnitureInstances(
+    lit = this.litWorkstations(),
+    shelves = this.readingShelves(),
+  ): void {
+    this.litPcs = lit;
+    this.litShelves = shelves;
+    this.shownPhone = this.phoneLook();
+    const birds = windowLook(this.furnitureAnimTimer, this.copilotMail);
+    this.shownWindow = birds.key;
+    this.furniture = this.withOutbox(
+      this.withWindow(
+        this.withWhiteboard(this.withPhone(this.withMemoryShelves(this.pcInstances(lit)))),
+        birds,
+      ),
+    );
+  }
+
+  /** The phone rings (shakes) while someone waits for you, and its receiver is
+   *  lifted while someone is on it. */
+  private withPhone(instances: FurnitureInstance[]): FurnitureInstance[] {
+    const phone = this.phone();
+    const entry = getCatalogEntry(PHONE_TYPE);
+    const look = this.shownPhone;
+    if (!phone || !entry || look === 'still') return instances;
+    return instances.map((inst) => {
+      if (inst.sprite !== entry.sprite || inst.x !== phone.x || inst.y !== phone.y) return inst;
+      if (look === 'off') return { ...inst, sprite: PHONE_OFF_HOOK_SPRITE };
+      return look === 'ring1' ? { ...inst, x: inst.x + 1, y: inst.y - 1 } : inst;
+    });
+  }
+
+  /** The birds at the windows (and Copilot's pigeon, while a reply waits). */
+  private withWindow(instances: FurnitureInstance[], look: WindowLook): FurnitureInstance[] {
+    const entry = getCatalogEntry(WINDOW_TYPE);
+    if (!entry) return instances;
+    const art = windowSprite(entry.sprite, look);
+    return instances.map((inst) => (inst.sprite === entry.sprite ? { ...inst, sprite: art } : inst));
+  }
+
+  private windowCache: { layout: OfficeLayout; has: boolean } | null = null;
+  private hasWindow(): boolean {
+    if (this.windowCache?.layout !== this.layout) {
+      this.windowCache = { layout: this.layout, has: this.layout.furniture.some((f) => f.type === WINDOW_TYPE) };
+    }
+    return this.windowCache.has;
+  }
+
+  /** Copilot finished a reply the user hasn't read (or it was read). `ids`:
+   *  the agents waiting for it, who come to the window to meet the pigeon. */
+  setCopilotMail(waiting: boolean, ids: number[] = []): void {
+    this.windowWaiters = new Set(waiting ? ids : []);
+    if (waiting === this.copilotMail) return;
+    this.copilotMail = waiting;
+    this.rebuildFurnitureInstances();
+  }
+
+  private windowWaiters = new Set<number>();
+
+  /** Waiters walk to the window (once free of other errands); the rest go back. */
+  private updateWindowWaiters(): void {
+    for (const ch of this.characters.values()) {
+      if (ch.errand?.kind === 'window' && !this.windowWaiters.has(ch.id)) ch.errandDone = true;
+    }
+    if (this.windowWaiters.size === 0) return;
+    let spots: Errand[] | null = null;
+    for (const id of this.windowWaiters) {
+      const ch = this.characters.get(id);
+      if (!ch || ch.isSubagent || ch.errand || ch.matrixEffect || id === this.heldAgentId) continue;
+      spots ??= this.shelfErrands('window');
+      const spot = this.nearestErrand(ch, spots);
+      if (spot) this.sendOnErrand(ch, spot, 0);
+    }
+  }
+
+  /** A window under a world point, if any: a click there shows Copilot's reply. */
+  windowAt(worldX: number, worldY: number): string | null {
+    return this.furnitureAt(worldX, worldY, (t) => t === WINDOW_TYPE);
+  }
+
+  /** Pin the waiting notes on the whiteboards. */
+  private withWhiteboard(instances: FurnitureInstance[]): FurnitureInstance[] {
+    const entry = getCatalogEntry(WHITEBOARD_TYPE);
+    if (!entry || this.whiteboardNotes === 0) return instances;
+    const board = whiteboardSprite(entry.sprite, this.whiteboardNotes);
+    return instances.map((inst) => (inst.sprite === entry.sprite ? { ...inst, sprite: board } : inst));
+  }
+
+  /** Swap each double bookshelf's art for the memory bookshelf. */
+  private withMemoryShelves(instances: FurnitureInstance[]): FurnitureInstance[] {
+    const entry = getCatalogEntry(MEMORY_SHELF_TYPE);
+    if (!entry) return instances;
+    const spots = new Map<string, string>();
+    for (const item of this.layout.furniture) {
+      if (item.type === MEMORY_SHELF_TYPE) {
+        spots.set(`${item.col * TILE_SIZE},${item.row * TILE_SIZE}`, item.uid);
+      }
+    }
+    if (spots.size === 0) return instances;
+    return instances.map((inst) => {
+      if (inst.sprite !== entry.sprite) return inst;
+      const uid = spots.get(`${inst.x},${inst.y}`);
+      if (uid === undefined) return inst;
+      return { ...inst, sprite: memoryShelfSprite(this.memoryCount, this.litShelves.has(uid)) };
+    });
+  }
+
+  private pcInstances(lit: ReadonlySet<string>): FurnitureInstance[] {
+    if (lit.size === 0) return layoutToFurnitureInstances(this.layout.furniture);
 
     // Build modified furniture list with auto-state and animation applied
     const animFrame = Math.floor(this.furnitureAnimTimer / FURNITURE_ANIM_INTERVAL_SEC);
@@ -974,7 +1902,7 @@ export class OfficeState {
       return { ...item, type: onType };
     });
 
-    this.furniture = layoutToFurnitureInstances(modifiedFurniture);
+    return layoutToFurnitureInstances(modifiedFurniture);
   }
 
   setAgentTool(id: number, tool: string | null): void {
@@ -1218,6 +2146,16 @@ export class OfficeState {
         continue; // skip normal FSM while the effect is (or just was) active
       }
 
+      if (ch.id === this.heldAgentId) {
+        // Held: dangle at the pointer, legs kicking
+        ch.frameTimer += dt;
+        if (ch.frameTimer >= CHARACTER_HELD_FRAME_SEC) {
+          ch.frameTimer -= CHARACTER_HELD_FRAME_SEC;
+          ch.frame = (ch.frame + 1) % 4;
+        }
+        continue;
+      }
+
       if (ch.isSubagent) {
         const lead = ch.parentAgentId !== null ? this.characters.get(ch.parentAgentId) : undefined;
         // Helpers gather around the lead's seat, not the lead: an idle lead
@@ -1235,7 +2173,15 @@ export class OfficeState {
       } else {
         // Temporarily unblock own seat so character can pathfind to it
         this.withOwnSeatUnblocked(ch, () =>
-          updateCharacter(ch, dt, this.walkableTiles, this.seats, this.tileMap, this.blockedTiles),
+          updateCharacter(
+            ch,
+            dt,
+            this.walkableTiles,
+            this.seats,
+            this.tileMap,
+            this.blockedTiles,
+            (c) => this.loungeSpot(c),
+          ),
         );
       }
 
@@ -1254,8 +2200,21 @@ export class OfficeState {
     }
 
     // A PC turns on when its agent sits down to work, not when the turn starts.
+    this.updatePhoneLine();
+    this.updateWindowWaiters();
+    this.updateTalks(dt);
+    this.updateCoffee(dt);
+    this.updateWorkClocks(dt);
     const lit = this.litWorkstations();
-    if (!sameSet(lit, this.litPcs)) this.rebuildFurnitureInstances(lit);
+    const shelves = this.readingShelves();
+    if (
+      !sameSet(lit, this.litPcs) ||
+      !sameSet(shelves, this.litShelves) ||
+      this.phoneLook() !== this.shownPhone ||
+      (this.hasWindow() && windowLook(this.furnitureAnimTimer, this.copilotMail).key !== this.shownWindow)
+    ) {
+      this.rebuildFurnitureInstances(lit, shelves);
+    }
 
     // ── Pet FSM ────────────────────────────────────────────────
     for (const pet of this.pets) {
@@ -1307,7 +2266,7 @@ export class OfficeState {
       if (ch.matrixEffect === 'despawn') continue;
       // Character sprite is 16x24, anchored bottom-center
       // Apply sitting offset to match visual position
-      const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
+      const sittingOffset = isSitting(ch) ? CHARACTER_SITTING_OFFSET_PX : 0;
       const anchorY = ch.y + sittingOffset;
       const left = ch.x - CHARACTER_HIT_HALF_WIDTH;
       const right = ch.x + CHARACTER_HIT_HALF_WIDTH;
@@ -1319,4 +2278,69 @@ export class OfficeState {
     }
     return null;
   }
+}
+
+/** The memory bookshelf's furniture type: every one in the office shows the agents' memory. */
+const MEMORY_SHELF_TYPE = 'DOUBLE_BOOKSHELF';
+
+/** Bookshelves agents walk to for their memory (any size). */
+function isBookshelf(type: string): boolean {
+  return type.includes('BOOKSHELF');
+}
+
+/** Coffees agents go to while compacting (any item whose type starts with it). */
+const COFFEE_TYPE = 'COFFEE';
+/** The whiteboard agents pin notes on for the user's other agent. */
+const WHITEBOARD_TYPE = 'WHITEBOARD';
+/** The phone furniture agents wait at for you. */
+const PHONE_TYPE = 'PHONE';
+/** How far up its column the phone looks for a free tile to answer it from. */
+const PHONE_CALLER_REACH_TILES = 3;
+
+interface Phone {
+  uid: string;
+  /** Where whoever answers stands */
+  caller: { col: number; row: number };
+  /** Top-left of the phone's art, in world pixels */
+  x: number;
+  y: number;
+}
+
+/** One memory file, as a book on the shelf. */
+export interface MemoryBook {
+  name: string;
+  path: string;
+}
+
+const NOTEBOOK_TYPE = 'NOTEBOOK';
+const WINDOW_TYPE = 'WINDOW';
+const OUTBOX_TYPE = 'OUTBOX';
+/** The letter tray's rotations (the ":left" side shares the side art, mirrored when drawn). */
+const OUTBOX_VIEWS: Array<[string, TrayView]> = [
+  [OUTBOX_TYPE, 'front'],
+  [`${OUTBOX_TYPE}_BACK`, 'back'],
+  [`${OUTBOX_TYPE}_SIDE`, 'side'],
+];
+/** Any rotation of the letter tray. */
+function isOutboxType(type: string): boolean {
+  return type.startsWith(OUTBOX_TYPE);
+}
+/** A notebook belongs to an occupied seat at most this many tiles away. */
+const NOTEBOOK_REACH_TILES = 2;
+/** A table is a meeting table with at least this many chairs around it. */
+const MEETING_MIN_CHAIRS = 3;
+
+interface MeetingTable {
+  uid: string;
+  tiles: Set<string>;
+  spots: Errand[];
+  chairs: number;
+}
+
+/** On one of `tiles`, or right next to one (diagonals too). */
+function nearTiles(t: { col: number; row: number }, tiles: Set<string>): boolean {
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) if (tiles.has(`${t.col + dc},${t.row + dr}`)) return true;
+  }
+  return false;
 }

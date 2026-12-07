@@ -3,6 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { makeHookEntry } from '../src/providers/hook/claude/claudeHookEntries.js';
+
 let tmpBase: string;
 
 vi.mock('os', async () => {
@@ -61,7 +63,7 @@ function readSettings(): Record<string, unknown> {
 
 /** The command string our installer writes, for the current fake homedir. */
 function ourCommand(): string {
-  return `node "${path.join(tmpBase, '.pixel-agents', 'hooks', 'claude-hook.js')}"`;
+  return makeHookEntry().hooks[0].command;
 }
 
 /** Every command string across every event, flattened. */

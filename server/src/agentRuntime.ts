@@ -17,7 +17,7 @@ import { isPersistedSpawnChild, restoredAgentInit } from './agentPersistence.js'
 import { createAgentState } from './agentState.js';
 import type { AgentStateStore } from './agentStateStore.js';
 import { pausedSpawnFate } from './backgroundSpawns.js';
-import { PAUSED_SPAWN_CHECK_INTERVAL_MS } from './constants.js';
+import { AGENT_TITLE_POLL_INTERVAL_MS, PAUSED_SPAWN_CHECK_INTERVAL_MS } from './constants.js';
 import { DismissalTracker } from './dismissalTracker.js';
 import {
   adoptExternalSessionFromHook,
@@ -78,6 +78,9 @@ export class AgentRuntime {
   private externalScanTimer: ReturnType<typeof setInterval> | null = null;
   private staleCheckTimer: ReturnType<typeof setInterval> | null = null;
   private pausedSpawnTimer: ReturnType<typeof setInterval> | null = null;
+  private titleTimer: ReturnType<typeof setInterval> | null = null;
+  /** Each transcript's last read title, kept while its size and mtime hold. */
+  private readonly titleCache = new Map<string, { size: number; mtimeMs: number; title?: string }>();
 
   // Configuration refs (mutable, shared with scanners)
   readonly watchAllSessions = { current: false };
@@ -483,6 +486,40 @@ export class AgentRuntime {
       () => this.endQuietPausedSpawns(),
       PAUSED_SPAWN_CHECK_INTERVAL_MS,
     );
+    this.refreshAgentTitles();
+    this.titleTimer = setInterval(() => this.refreshAgentTitles(), AGENT_TITLE_POLL_INTERVAL_MS);
+  }
+
+  /**
+   * Re-read each agent's conversation title and tell the office when it
+   * changed, so a /rename shows on the character's label. Teammates carry
+   * their own name and are skipped.
+   */
+  refreshAgentTitles(): void {
+    if (!this.provider.conversationTitle) return;
+    const live = new Set<string>();
+    for (const [id, agent] of this.store) {
+      if (agent.leadAgentId !== undefined || !agent.jsonlFile) continue;
+      live.add(agent.jsonlFile);
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(agent.jsonlFile);
+      } catch {
+        continue;
+      }
+      const cached = this.titleCache.get(agent.jsonlFile);
+      let title: string | undefined;
+      if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) {
+        title = cached.title;
+      } else {
+        title = this.provider.conversationTitle(agent.jsonlFile);
+        this.titleCache.set(agent.jsonlFile, { size: stat.size, mtimeMs: stat.mtimeMs, title });
+      }
+      if (title === undefined || title === agent.title) continue;
+      agent.title = title;
+      this.store.broadcast({ type: 'agentTitle', id, title });
+    }
+    for (const file of this.titleCache.keys()) if (!live.has(file)) this.titleCache.delete(file);
   }
 
   /**
@@ -617,6 +654,10 @@ export class AgentRuntime {
     if (this.pausedSpawnTimer) {
       clearInterval(this.pausedSpawnTimer);
       this.pausedSpawnTimer = null;
+    }
+    if (this.titleTimer) {
+      clearInterval(this.titleTimer);
+      this.titleTimer = null;
     }
 
     for (const id of this.store.keys()) this.stopWatching(id);

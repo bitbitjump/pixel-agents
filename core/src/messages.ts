@@ -13,6 +13,14 @@ export type ServerMessage =
   | AgentClosed
   | AgentSelected
   | ExistingAgents
+  | AgentTitle
+  | MemoryShelf
+  | WhiteboardNotes
+  | CopilotMail
+  | OutboxCalls
+  | MeetingEnded
+  | AgentsTalk
+  | AgentCompacting
   | AgentStatus
   | AgentToolStart
   | AgentToolDone
@@ -59,6 +67,14 @@ export type ClientMessage =
   | WebviewReady
   | LaunchAgent
   | FocusAgent
+  | InterruptAgent
+  | PairAgents
+  | OpenMemory
+  | OpenWhiteboard
+  | OpenNotebook
+  | OpenCopilotReply
+  | OpenOutbox
+  | StartMeeting
   | CloseAgent
   | SaveAgentSeats
   | SaveLayout
@@ -101,6 +117,7 @@ export interface AgentCreated {
   type: 'agentCreated';
   id: number;
   directoryName?: string;
+  title?: string;
   isExternal?: boolean;
   palette?: number;
   repeat?: number;
@@ -123,12 +140,63 @@ export interface ExistingAgents {
   agentMeta: Record<string, AgentSeatMeta>;
   directoryNames: Record<string, string>;
   externalAgents: Record<string, boolean>;
+  titles?: Record<string, string>;
 }
 
 export interface AgentSeatMeta {
   palette?: number;
   repeat?: number;
   seatId?: string;
+}
+
+export interface AgentTitle {
+  type: 'agentTitle';
+  id: number;
+  title: string;
+}
+
+export interface MemoryShelf {
+  type: 'memoryShelf';
+  count: number;
+  books?: AnonymousSchema_37[];
+}
+
+export interface AnonymousSchema_37 {
+  name: string;
+  path: string;
+}
+
+export interface WhiteboardNotes {
+  type: 'whiteboardNotes';
+  count: number;
+}
+
+export interface CopilotMail {
+  type: 'copilotMail';
+  waiting: boolean;
+  ids?: number[];
+}
+
+export interface OutboxCalls {
+  type: 'outboxCalls';
+  count: number;
+}
+
+export interface MeetingEnded {
+  type: 'meetingEnded';
+  ids: number[];
+}
+
+export interface AgentsTalk {
+  type: 'agentsTalk';
+  ids: number[];
+  waitFor: number[];
+}
+
+export interface AgentCompacting {
+  type: 'agentCompacting';
+  id: number;
+  compacting: boolean;
 }
 
 export interface AgentStatus {
@@ -538,6 +606,45 @@ export interface LaunchAgent {
 export interface FocusAgent {
   type: 'focusAgent';
   id: number;
+}
+
+export interface InterruptAgent {
+  type: 'interruptAgent';
+  id: number;
+}
+
+export interface PairAgents {
+  type: 'pairAgents';
+  fromId: number;
+  toId: number;
+}
+
+export interface OpenMemory {
+  type: 'openMemory';
+  path?: string;
+}
+
+export interface OpenWhiteboard {
+  type: 'openWhiteboard';
+}
+
+export interface OpenNotebook {
+  type: 'openNotebook';
+  ids: number[];
+  meeting: boolean;
+}
+
+export interface OpenCopilotReply {
+  type: 'openCopilotReply';
+}
+
+export interface OpenOutbox {
+  type: 'openOutbox';
+}
+
+export interface StartMeeting {
+  type: 'startMeeting';
+  ids: number[];
 }
 
 export interface CloseAgent {

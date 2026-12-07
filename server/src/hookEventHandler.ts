@@ -184,6 +184,10 @@ export class HookEventHandler {
         if (agent) {
           agent.hookDelivered = true;
         }
+        // Compaction done: back from the coffee
+        if (source === 'compact') {
+          this.agents.broadcast({ type: 'agentCompacting', id: existingAgentId, compacting: false });
+        }
         if (debug)
           console.log(
             `[Pixel Agents] Hook: Agent ${existingAgentId} - SessionStart(source=${source}) known`,
@@ -359,6 +363,9 @@ export class HookEventHandler {
         return this.handleTeammateIdle(event, agent, agentId);
       case 'progress':
         // Not yet consumed by the office visualization. Silently drop.
+        return;
+      case 'compactStart':
+        this.agents.broadcast({ type: 'agentCompacting', id: agentId, compacting: true });
         return;
     }
   }

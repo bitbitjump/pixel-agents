@@ -101,6 +101,11 @@ export function updateCharacter(
   seats: Map<string, Seat>,
   tileMap: TileTypeVal[][],
   blockedTiles: Set<string>,
+  /** A free seat with no computer for an idle agent to rest on, with the path
+   *  there (OfficeState.loungeSpot), or null when there is none. */
+  findLounge?: (
+    ch: Character,
+  ) => { seat: Seat; path: Array<{ col: number; row: number }> } | null,
 ): void {
   ch.frameTimer += dt;
 
@@ -110,12 +115,48 @@ export function updateCharacter(
         ch.frameTimer -= TYPE_FRAME_DURATION_SEC;
         ch.frame = (ch.frame + 1) % 2;
       }
-      // If no longer active, stand up and start wandering (after seatTimer expires)
-      if (!ch.isActive) {
+      // On an errand: stay there until it's over, then carry on below
+      if (ch.errand) {
+        ch.loungeSeatId = null;
+        if (!atTile(ch, ch.errand)) {
+          ch.state = CharacterState.IDLE;
+          ch.frame = 0;
+          ch.frameTimer = 0;
+          break;
+        }
+        ch.errandSec = (ch.errandSec ?? 0) - dt;
+        if (!ch.errandDone || ch.errandSec > 0) break;
+        ch.errand = null;
+      }
+      // Resting on a sofa: work calls it back to its desk (IDLE paths there),
+      // otherwise it rests until its timer runs out, then gets up
+      if (ch.loungeSeatId) {
+        if (ch.isActive) {
+          ch.loungeSeatId = null;
+          ch.state = CharacterState.IDLE;
+          ch.frame = 0;
+          ch.frameTimer = 0;
+          break;
+        }
         if (ch.seatTimer > 0) {
           ch.seatTimer -= dt;
           break;
         }
+        ch.loungeSeatId = null;
+      }
+      if (ch.isActive) {
+        // Its work is somewhere else (back from an errand): go there
+        const spot = workSpot(ch, seats);
+        if (spot && !atTile(ch, spot)) {
+          ch.state = CharacterState.IDLE;
+          ch.frame = 0;
+          ch.frameTimer = 0;
+          break;
+        }
+      }
+      // If no longer active, stand up and start wandering at once: an idle
+      // agent never sits at its computer (only work brings it back there)
+      if (!ch.isActive) {
         ch.seatTimer = 0; // clear sentinel
         ch.state = CharacterState.IDLE;
         ch.frame = 0;
@@ -132,63 +173,49 @@ export function updateCharacter(
       ch.frame = 0;
       if (ch.seatTimer < 0) ch.seatTimer = 0; // clear turn-end sentinel
       // If became active, pathfind to seat
-      if (ch.isActive) {
-        if (!ch.seatId) {
+      if (ch.isActive || ch.errand) {
+        const spot = workSpot(ch, seats);
+        if (!spot) {
           // No seat assigned — type in place
+          if (ch.seatId) break;
           ch.state = CharacterState.TYPE;
           ch.frame = 0;
           ch.frameTimer = 0;
           break;
         }
-        const seat = seats.get(ch.seatId);
-        if (seat) {
-          const path = findPath(
-            ch.tileCol,
-            ch.tileRow,
-            seat.seatCol,
-            seat.seatRow,
-            tileMap,
-            blockedTiles,
-          );
-          if (path.length > 0) {
-            ch.path = path;
-            ch.moveProgress = 0;
-            ch.state = CharacterState.WALK;
-            ch.frame = 0;
-            ch.frameTimer = 0;
-          } else {
-            // Already at seat or no path — sit down
-            ch.state = CharacterState.TYPE;
-            ch.dir = seat.facingDir;
-            ch.frame = 0;
-            ch.frameTimer = 0;
-          }
+        const path = findPath(ch.tileCol, ch.tileRow, spot.col, spot.row, tileMap, blockedTiles);
+        if (path.length > 0) {
+          ch.path = path;
+          ch.moveProgress = 0;
+          ch.state = CharacterState.WALK;
+          ch.frame = 0;
+          ch.frameTimer = 0;
+        } else {
+          // Already there or no path — work here
+          ch.state = CharacterState.TYPE;
+          ch.dir = spot.dir;
+          ch.frame = 0;
+          ch.frameTimer = 0;
         }
         break;
       }
       // Countdown wander timer
       ch.wanderTimer -= dt;
       if (ch.wanderTimer <= 0) {
-        // Check if we've wandered enough — return to seat for a rest
-        if (ch.wanderCount >= ch.wanderLimit && ch.seatId) {
-          const seat = seats.get(ch.seatId);
-          if (seat) {
-            const path = findPath(
-              ch.tileCol,
-              ch.tileRow,
-              seat.seatCol,
-              seat.seatRow,
-              tileMap,
-              blockedTiles,
-            );
-            if (path.length > 0) {
-              ch.path = path;
-              ch.moveProgress = 0;
-              ch.state = CharacterState.WALK;
-              ch.frame = 0;
-              ch.frameTimer = 0;
-              break;
-            }
+        // Wandered enough: go rest on a free sofa (never at the computer)
+        if (ch.wanderCount >= ch.wanderLimit && findLounge) {
+          ch.wanderCount = 0;
+          ch.wanderLimit = randomInt(WANDER_MOVES_BEFORE_REST_MIN, WANDER_MOVES_BEFORE_REST_MAX);
+          const spot = findLounge(ch);
+          if (spot) {
+            ch.loungeSeatId = spot.seat.uid;
+            ch.path = spot.path;
+            ch.moveProgress = 0;
+            ch.state = CharacterState.WALK;
+            ch.frame = 0;
+            ch.frameTimer = 0;
+            ch.wanderTimer = randomRange(WANDER_PAUSE_MIN_SEC, WANDER_PAUSE_MAX_SEC);
+            break;
           }
         }
         if (walkableTiles.length > 0) {
@@ -228,33 +255,27 @@ export function updateCharacter(
         ch.x = center.x;
         ch.y = center.y;
 
-        if (ch.isActive) {
-          if (!ch.seatId) {
+        if (ch.isActive || ch.errand) {
+          const spot = workSpot(ch, seats);
+          if (!spot) {
             // No seat — type in place
+            ch.state = ch.seatId ? CharacterState.IDLE : CharacterState.TYPE;
+          } else if (ch.tileCol === spot.col && ch.tileRow === spot.row) {
             ch.state = CharacterState.TYPE;
+            ch.dir = spot.dir;
           } else {
-            const seat = seats.get(ch.seatId);
-            if (seat && ch.tileCol === seat.seatCol && ch.tileRow === seat.seatRow) {
-              ch.state = CharacterState.TYPE;
-              ch.dir = seat.facingDir;
-            } else {
-              ch.state = CharacterState.IDLE;
-            }
+            ch.state = CharacterState.IDLE;
           }
         } else {
-          // Check if arrived at assigned seat — sit down for a rest before wandering again
-          if (ch.seatId) {
-            const seat = seats.get(ch.seatId);
+          // Arrived at its sofa — sit down for a rest before wandering again.
+          // (Its own work seat is never a resting place: only work sits it there.)
+          if (ch.loungeSeatId) {
+            const seat = seats.get(ch.loungeSeatId);
             if (seat && ch.tileCol === seat.seatCol && ch.tileRow === seat.seatRow) {
               ch.state = CharacterState.TYPE;
               ch.dir = seat.facingDir;
-              // seatTimer < 0 is a sentinel from setAgentActive(false) meaning
-              // "turn just ended" — skip the long rest so idle transition is immediate
-              if (ch.seatTimer < 0) {
-                ch.seatTimer = 0;
-              } else {
-                restInChair(ch);
-              }
+              ch.seatTimer = 0;
+              restInChair(ch);
               ch.wanderCount = 0;
               ch.wanderLimit = randomInt(
                 WANDER_MOVES_BEFORE_REST_MIN,
@@ -275,17 +296,18 @@ export function updateCharacter(
 
       stepAlongPath(ch, dt);
 
-      // If became active while wandering, repath to seat
-      if (ch.isActive && ch.seatId) {
-        const seat = seats.get(ch.seatId);
+      // If became active while wandering, repath to where its work is
+      if (ch.isActive && ch.seatId) ch.loungeSeatId = null;
+      if (ch.isActive || ch.errand) {
+        const seat = workSpot(ch, seats);
         if (seat) {
           const lastStep = ch.path[ch.path.length - 1];
-          if (!lastStep || lastStep.col !== seat.seatCol || lastStep.row !== seat.seatRow) {
+          if (!lastStep || lastStep.col !== seat.col || lastStep.row !== seat.row) {
             const newPath = findPath(
               ch.tileCol,
               ch.tileRow,
-              seat.seatCol,
-              seat.seatRow,
+              seat.col,
+              seat.row,
               tileMap,
               blockedTiles,
             );
@@ -299,6 +321,31 @@ export function updateCharacter(
       break;
     }
   }
+}
+
+/** Where an agent should be: its errand, else (working) its seat. */
+function workSpot(
+  ch: Character,
+  seats: Map<string, Seat>,
+): { col: number; row: number; dir: Direction } | null {
+  if (ch.errand) return ch.errand;
+  const seat = ch.seatId ? seats.get(ch.seatId) : undefined;
+  return seat ? { col: seat.seatCol, row: seat.seatRow, dir: seat.facingDir } : null;
+}
+
+function atTile(ch: Character, t: { col: number; row: number }): boolean {
+  return ch.tileCol === t.col && ch.tileRow === t.row;
+}
+
+/** Standing (or sitting) where its errand took it. */
+export function onErrand(ch: Character): boolean {
+  return !!ch.errand && ch.state === CharacterState.TYPE && atTile(ch, ch.errand);
+}
+
+/** Working or resting in a chair (drawn lower). Standing on an errand is not sitting. */
+export function isSitting(ch: Character): boolean {
+  if (ch.state !== CharacterState.TYPE) return false;
+  return !(onErrand(ch) && !ch.errand!.sit);
 }
 
 /** Move along `ch.path` for one frame; on reaching a tile, make it the character's tile. */
@@ -425,6 +472,15 @@ function settle(ch: Character, facing: Direction | null): void {
 export function getCharacterSprite(ch: Character, sprites: CharacterSprites): SpriteData {
   switch (ch.state) {
     case CharacterState.TYPE:
+      if (onErrand(ch)) {
+        const errand = ch.errand!;
+        if (errand.sit) return sprites.seated[ch.dir];
+        // At the bookshelf it reads (or puts a book back); elsewhere it just stands
+        if (errand.kind === 'whiteboard' || errand.kind === 'outbox') return sprites.typing[ch.dir][ch.frame % 2];
+        if (errand.kind !== 'memory') return sprites.walk[ch.dir][1];
+        if (!ch.isActive || isReadingTool(ch.currentTool)) return sprites.reading[ch.dir][ch.frame % 2];
+        return sprites.typing[ch.dir][ch.frame % 2];
+      }
       // Resting in its chair (a turn over, or back from wandering). Helpers have no
       // chair: they stand once idle, and keep typing through the gaps between tools.
       if (!ch.isActive && !ch.isSubagent) return sprites.seated[ch.dir];

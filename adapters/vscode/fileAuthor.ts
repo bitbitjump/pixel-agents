@@ -1,0 +1,37 @@
+import * as fs from 'fs';
+
+import type { AgentStateStore } from '../../server/src/agentStateStore.js';
+import { FILE_AUTHOR_TAIL_BYTES } from './constants.js';
+
+/**
+ * Which agent wrote a file: the one whose transcript's end names its path
+ * (the Write / Edit call). When several do, the most recently active wins.
+ * Agents on other machines have no transcript here and are never found.
+ */
+export function agentThatWrote(store: AgentStateStore, file: string): number | undefined {
+  let best: { id: number; mtime: number } | undefined;
+  for (const [id, agent] of store.entries()) {
+    if (id <= 0 || agent.remoteHost || !agent.jsonlFile) continue;
+    try {
+      const mtime = fs.statSync(agent.jsonlFile).mtimeMs;
+      if (best && mtime <= best.mtime) continue;
+      if (tailOf(agent.jsonlFile).includes(file)) best = { id, mtime };
+    } catch {
+      /* no transcript */
+    }
+  }
+  return best?.id;
+}
+
+function tailOf(file: string): string {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - FILE_AUTHOR_TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    return buf.toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}

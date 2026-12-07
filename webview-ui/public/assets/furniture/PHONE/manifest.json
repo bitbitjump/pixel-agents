@@ -1,0 +1,14 @@
+{
+  "id": "PHONE",
+  "name": "Red Phone",
+  "category": "electronics",
+  "type": "asset",
+  "file": "PHONE.png",
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": true,
+  "backgroundTiles": 0,
+  "width": 16,
+  "height": 16,
+  "footprintW": 1,
+  "footprintH": 1
+}

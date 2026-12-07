@@ -1,0 +1,101 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { RemoteOffice } from '../../adapters/vscode/remoteOffice.js';
+import type { StateAdapter } from '../../core/src/adapter.js';
+import { AgentRuntime } from '../src/agentRuntime.js';
+import { AgentStateStore } from '../src/agentStateStore.js';
+import { claudeProvider } from '../src/providers/hook/claude/claude.js';
+
+const PORT = 19641;
+const TOKEN = 'test-token-0123456789';
+const SID = '5a7cee24-209c-440d-b53b-cfc4ea9acf65';
+
+function adapter(): StateAdapter {
+  return {
+    loadAgents: () => [],
+    saveAgents: () => {},
+    loadSeats: () => ({}),
+    saveSeats: () => {},
+    loadCardOrder: () => [],
+    saveCardOrder: () => {},
+    getSetting: <T>(_key: string, defaultValue: T): T => defaultValue,
+    setSetting: vi.fn<(key: string, value: unknown) => void>(),
+  };
+}
+
+async function post(body: object, token = TOKEN): Promise<number> {
+  const res = await fetch(`http://127.0.0.1:${PORT}/hook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+  return res.status;
+}
+
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20));
+};
+
+/** Agents from another machine join over the LAN as hooks-only agents,
+ *  labelled with the machine and the title its script read there. */
+describe('RemoteOffice', () => {
+  let office: RemoteOffice | undefined;
+  let runtime: AgentRuntime | undefined;
+
+  afterEach(() => {
+    office?.dispose();
+    runtime?.dispose();
+  });
+
+  it('adopts a forwarded session, labels it, and keeps it past SessionEnd', async () => {
+    const dir = path.join(os.homedir(), '.pixel-agents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'remote-office.json'),
+      JSON.stringify({ enabled: true, host: '127.0.0.1', port: PORT, token: TOKEN }),
+    );
+    const store = new AgentStateStore();
+    store.setAdapter(adapter());
+    runtime = new AgentRuntime(store, claudeProvider);
+    office = new RemoteOffice(runtime, store);
+    office.start();
+    await new Promise((r) => setTimeout(r, 100));
+
+    const titles: unknown[] = [];
+    store.on('broadcast', (m: Record<string, unknown>) => {
+      if (m.type === 'agentTitle') titles.push(m.title);
+    });
+
+    expect(await post({ hook_event_name: 'Stop', session_id: SID }, 'wrong')).toBe(401);
+
+    expect(
+      await post({
+        hook_event_name: 'PreToolUse',
+        session_id: SID,
+        cwd: '/mnt/m2ssd',
+        transcript_path: '/home/edge/.claude/projects/-srv-app/x.jsonl',
+        tool_name: 'Bash',
+        tool_input: { command: 'ls' },
+        pixel_host: 'edge36',
+        pixel_title: '邊緣推論服務',
+      }),
+    ).toBe(204);
+    await until(() => [...store.values()].some((a) => a.sessionId === SID));
+    const agent = [...store.values()].find((a) => a.sessionId === SID);
+    expect(agent?.hooksOnly).toBe(true);
+    expect(agent?.remoteHost).toBe('edge36');
+    expect(agent?.directoryName).toBe('edge36');
+    expect(agent?.title).toBe('邊緣推論服務');
+    expect(titles).toContain('邊緣推論服務');
+
+    await post({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'exit', pixel_host: 'edge36' });
+    await new Promise((r) => setTimeout(r, 100));
+    expect([...store.values()].some((a) => a.sessionId === SID)).toBe(true);
+
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
+    expect(saved.sessions[SID]).toEqual({ host: 'edge36', title: '邊緣推論服務' });
+  });
+});

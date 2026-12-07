@@ -84,6 +84,14 @@ components:
         - $ref: '#/components/schemas/AgentClosed'
         - $ref: '#/components/schemas/AgentSelected'
         - $ref: '#/components/schemas/ExistingAgents'
+        - $ref: '#/components/schemas/AgentTitle'
+        - $ref: '#/components/schemas/MemoryShelf'
+        - $ref: '#/components/schemas/WhiteboardNotes'
+        - $ref: '#/components/schemas/CopilotMail'
+        - $ref: '#/components/schemas/OutboxCalls'
+        - $ref: '#/components/schemas/MeetingEnded'
+        - $ref: '#/components/schemas/AgentsTalk'
+        - $ref: '#/components/schemas/AgentCompacting'
         # Agent status / tool activity
         - $ref: '#/components/schemas/AgentStatus'
         - $ref: '#/components/schemas/AgentToolStart'
@@ -142,6 +150,14 @@ components:
         - $ref: '#/components/schemas/WebviewReady'
         - $ref: '#/components/schemas/LaunchAgent'
         - $ref: '#/components/schemas/FocusAgent'
+        - $ref: '#/components/schemas/InterruptAgent'
+        - $ref: '#/components/schemas/PairAgents'
+        - $ref: '#/components/schemas/OpenMemory'
+        - $ref: '#/components/schemas/OpenWhiteboard'
+        - $ref: '#/components/schemas/OpenNotebook'
+        - $ref: '#/components/schemas/OpenCopilotReply'
+        - $ref: '#/components/schemas/OpenOutbox'
+        - $ref: '#/components/schemas/StartMeeting'
         - $ref: '#/components/schemas/CloseAgent'
         - $ref: '#/components/schemas/SaveAgentSeats'
         - $ref: '#/components/schemas/SaveLayout'
@@ -211,6 +227,9 @@ components:
           type: integer
         directoryName:
           type: string
+        title:
+          type: string
+          description: The conversation's title (a /rename, else the generated title).
         isExternal:
           type: boolean
         palette:
@@ -277,6 +296,128 @@ components:
           description: Map of agent ID (string) to external flag.
           additionalProperties:
             type: boolean
+        titles:
+          type: object
+          description: Map of agent ID (string) to its conversation title.
+          additionalProperties:
+            type: string
+
+    AgentTitle:
+      description: An agent's conversation title changed (a /rename, else the generated title); shown on its label.
+      type: object
+      additionalProperties: false
+      required: [type, id, title]
+      properties:
+        type:
+          const: agentTitle
+        id:
+          type: integer
+        title:
+          type: string
+
+    AgentCompacting:
+      description: An agent's conversation is being compacted (true), or that finished (false).
+      type: object
+      additionalProperties: false
+      required: [type, id, compacting]
+      properties:
+        type:
+          const: agentCompacting
+        id:
+          type: integer
+        compacting:
+          type: boolean
+
+    AgentsTalk:
+      description: Agents talk at the meeting table (one passed a message, or the user gathered an agent's outbox call); they sit there until every agent in waitFor has answered (its turn ran and ended).
+      type: object
+      additionalProperties: false
+      required: [type, ids, waitFor]
+      properties:
+        type:
+          const: agentsTalk
+        ids:
+          type: array
+          items:
+            type: integer
+        waitFor:
+          type: array
+          items:
+            type: integer
+
+    MeetingEnded:
+      description: The message went out to the agents at the meeting table; they go back.
+      type: object
+      additionalProperties: false
+      required: [type, ids]
+      properties:
+        type:
+          const: meetingEnded
+        ids:
+          type: array
+          items:
+            type: integer
+
+    WhiteboardNotes:
+      description: How many notes wait on the whiteboard for the user to read and send on.
+      type: object
+      additionalProperties: false
+      required: [type, count]
+      properties:
+        type:
+          const: whiteboardNotes
+        count:
+          type: integer
+
+    OutboxCalls:
+      description: How many calls agents left in the outbox for the user to read and gather (one letter each in the letter tray).
+      type: object
+      additionalProperties: false
+      required: [type, count]
+      properties:
+        type:
+          const: outboxCalls
+        count:
+          type: integer
+
+    CopilotMail:
+      description: Copilot finished a reply the user hasn't read; its pigeon waits at the window with a letter (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, waiting]
+      properties:
+        type:
+          const: copilotMail
+        waiting:
+          type: boolean
+        ids:
+          description: Agents that wait for this reply (their whiteboard note went to Copilot); they come to the window for it.
+          type: array
+          items:
+            type: integer
+
+    MemoryShelf:
+      description: How many memory files the office's agents have; the memory bookshelves show one book each.
+      type: object
+      additionalProperties: false
+      required: [type, count]
+      properties:
+        type:
+          const: memoryShelf
+        count:
+          type: integer
+        books:
+          description: The memory files, one per book in the order they stand on the shelf.
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, path]
+            properties:
+              name:
+                type: string
+              path:
+                type: string
 
     AgentStatus:
       description: Active vs waiting state for an agent (drives character animation).
@@ -1261,6 +1402,103 @@ components:
           const: focusAgent
         id:
           type: integer
+
+    InterruptAgent:
+      description: >-
+        A working agent was carried away from its computer: ask the user whether
+        to interrupt its turn (VS Code: Esc to its terminal, after a confirm).
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: interruptAgent
+        id:
+          type: integer
+
+    PairAgents:
+      description: >-
+        One agent was put down beside another: ask the user what the first
+        should pass on, then deliver it to the second (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, fromId, toId]
+      properties:
+        type:
+          const: pairAgents
+        fromId:
+          type: integer
+        toId:
+          type: integer
+
+    StartMeeting:
+      description: The meeting table was clicked with agents at it; ask the user what to tell them all (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, ids]
+      properties:
+        type:
+          const: startMeeting
+        ids:
+          type: array
+          items:
+            type: integer
+
+    OpenOutbox:
+      description: The letter tray (or the empty meeting table) was clicked; show what agents asked to talk about (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openOutbox
+
+    OpenCopilotReply:
+      description: A window was clicked; show Copilot's latest reply (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openCopilotReply
+
+    OpenNotebook:
+      description: A notebook was clicked; show what these agents last said (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, ids, meeting]
+      properties:
+        type:
+          const: openNotebook
+        ids:
+          description: The agents whose last replies to show.
+          type: array
+          items:
+            type: integer
+        meeting:
+          description: It lies on the meeting table; with no ids, show the last meeting's.
+          type: boolean
+
+    OpenWhiteboard:
+      description: The whiteboard was clicked; show its notes to read and send on (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openWhiteboard
+
+    OpenMemory:
+      description: A memory bookshelf was clicked; open the agents' memory (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openMemory
+        path:
+          description: One memory file (a book) to open; without it, the memory index.
+          type: string
 
     CloseAgent:
       description: Close (dismiss) an agent.

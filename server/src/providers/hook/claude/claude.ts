@@ -2,10 +2,21 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import {
+  MEMORY_STATUS_WORD,
+  OUTBOX_DIR,
+  OUTBOX_STATUS_WORD,
+  PROD_STATUS_MARK,
+  WHITEBOARD_DIR,
+  WHITEBOARD_STATUS_WORD,
+} from '../../../../../core/src/constants.js';
 import { normalizeProjectPath } from '../../../../../core/src/normalizeProjectPath.js';
 import type { AgentEvent, HookProvider } from '../../../../../core/src/provider.js';
 import {
   BASH_COMMAND_DISPLAY_MAX_LENGTH,
+  DEFAULT_PROD_HOSTS,
+  PROD_HOSTS_CACHE_MS,
+  PROD_HOSTS_FILE,
   TASK_DESCRIPTION_DISPLAY_MAX_LENGTH,
 } from '../../../constants.js';
 import {
@@ -28,16 +39,79 @@ import { isInheritedClaudeSessionEnv } from './sessionEnv.js';
 
 // ── formatToolStatus: moved from src/transcriptParser.ts ──
 
+/** A file in Claude Code's auto memory: ~/.claude/projects/<project>/memory/*.md */
+export function isMemoryFile(p: unknown): boolean {
+  if (typeof p !== 'string') return false;
+  const norm = p.replace(/\\/g, '/');
+  return /\/\.claude\/projects\/[^/]+\/memory\/[^/]+\.md$/.test(norm);
+}
+
+/** A note on the office whiteboard: ~/.pixel-agents/whiteboard/*.md */
+export function isOutboxFile(p: unknown): boolean {
+  if (typeof p !== 'string') return false;
+  const norm = p.replace(/\\/g, '/');
+  return norm.includes(`/.pixel-agents/${OUTBOX_DIR}/`) && norm.endsWith('.md');
+}
+
+export function isWhiteboardFile(p: unknown): boolean {
+  if (typeof p !== 'string') return false;
+  const norm = p.replace(/\\/g, '/');
+  return norm.includes(`/.pixel-agents/${WHITEBOARD_DIR}/`) && norm.endsWith('.md');
+}
+
+
+/** The production hosts (prod-hosts.json, else the default), re-read every few seconds. */
+let prodHosts: { at: number; hosts: string[] } | null = null;
+function productionHosts(): string[] {
+  const now = Date.now();
+  if (prodHosts && now - prodHosts.at < PROD_HOSTS_CACHE_MS) return prodHosts.hosts;
+  let hosts = DEFAULT_PROD_HOSTS;
+  try {
+    const file = path.join(os.homedir(), '.pixel-agents', PROD_HOSTS_FILE);
+    const list: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (Array.isArray(list)) hosts = list.filter((h): h is string => typeof h === 'string' && h !== '');
+  } catch {
+    // no file (or unreadable): the default
+  }
+  prodHosts = { at: now, hosts };
+  return hosts;
+}
+
+/** Whether a tool's input names a production host anywhere (a command, a URL, a path). */
+export function touchesProduction(input: unknown): boolean {
+  let text: string;
+  try {
+    text = JSON.stringify(input ?? {});
+  } catch {
+    return false;
+  }
+  return productionHosts().some((h) => text.includes(h));
+}
+
 export function formatToolStatus(toolName: string, input?: unknown): string {
+  const status = plainToolStatus(toolName, input);
+  return touchesProduction(input) ? `${status} ${PROD_STATUS_MARK}` : status;
+}
+
+function plainToolStatus(toolName: string, input?: unknown): string {
   const inp = (input ?? {}) as Record<string, unknown>;
   const base = (p: unknown) => (typeof p === 'string' ? path.basename(p) : '');
+  // A memory file says so ("Reading memory x.md"): the office walks the agent to a bookshelf
+  const mem = (p: unknown) =>
+    isMemoryFile(p)
+      ? `${MEMORY_STATUS_WORD} `
+      : isWhiteboardFile(p)
+        ? `${WHITEBOARD_STATUS_WORD} `
+        : isOutboxFile(p)
+          ? `${OUTBOX_STATUS_WORD} `
+          : '';
   switch (toolName) {
     case 'Read':
-      return `Reading ${base(inp.file_path)}`;
+      return `Reading ${mem(inp.file_path)}${base(inp.file_path)}`;
     case 'Edit':
-      return `Editing ${base(inp.file_path)}`;
+      return `Editing ${mem(inp.file_path)}${base(inp.file_path)}`;
     case 'Write':
-      return `Writing ${base(inp.file_path)}`;
+      return `Writing ${mem(inp.file_path)}${base(inp.file_path)}`;
     case 'Bash': {
       const cmd = (inp.command as string) || '';
       return `Running: ${cmd.length > BASH_COMMAND_DISPLAY_MAX_LENGTH ? cmd.slice(0, BASH_COMMAND_DISPLAY_MAX_LENGTH) + '\u2026' : cmd}`;
@@ -220,6 +294,9 @@ function normalizeHookEvent(
 
     case 'PermissionRequest':
       return { sessionId, event: { kind: 'permissionRequest' } };
+
+    case 'PreCompact':
+      return { sessionId, event: { kind: 'compactStart' } };
 
     case 'Notification': {
       const notificationType =

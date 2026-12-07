@@ -85,7 +85,10 @@ export function pairWorkstations(
         }
       }
     }
-    if (entry.category === 'electronics') electronics.push({ item, entry });
+    // The phone and the notebook are tech too, but no one sits down to work at them
+    if (entry.category === 'electronics' && !isNotAComputer(item.type)) {
+      electronics.push({ item, entry });
+    }
   }
 
   const candidates: Array<{ seatUid: string; itemUid: string; score: number }> = [];
@@ -122,4 +125,39 @@ export function pairWorkstations(
     taken.add(c.itemUid);
   }
   return pairs;
+}
+
+/** Seats whose tile in front is a desk: a chair at a desk, with or without a
+ *  PC paired to it. Never a resting place for an idle agent. */
+export function seatsAtDesks(
+  seats: Map<string, WorkstationSeat>,
+  furniture: PlacedFurniture[],
+  lookup: (type: string) => WorkstationCatalogEntry | undefined,
+): Set<string> {
+  const deskTiles = new Set<string>();
+  for (const item of furniture) {
+    const entry = lookup(item.type);
+    if (!entry?.isDesk) continue;
+    for (let dr = 0; dr < entry.footprintH; dr++) {
+      for (let dc = 0; dc < entry.footprintW; dc++) {
+        deskTiles.add(key(item.col + dc, item.row + dr));
+      }
+    }
+  }
+  const out = new Set<string>();
+  for (const [uid, seat] of seats) {
+    const { dCol, dRow } = facingOffset(seat.facingDir);
+    if (deskTiles.has(key(seat.seatCol + dCol, seat.seatRow + dRow))) out.add(uid);
+  }
+  return out;
+}
+
+/** Electronics that are never a workstation: the phone agents wait at for
+ *  you, the notebooks (any rotation) that show what agents last said. */
+const NOT_COMPUTERS = ['PHONE', 'NOTEBOOK'];
+
+/** Tech that isn't a computer: no seat pairs with it, and a table holding it
+ *  can still be the meeting table. */
+export function isNotAComputer(type: string): boolean {
+  return NOT_COMPUTERS.some((t) => type === t || type.startsWith(`${t}_`));
 }

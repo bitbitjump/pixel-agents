@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { PROD_STATUS_MARK } from '../../../core/src/constants.js';
 import type { Directory, HooksConsentRequest } from '../../../core/src/messages.js';
 import { handleCastMessage } from '../characters/castMessages.js';
 import { castStore } from '../characters/castStore.js';
 import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
+import { ASK_USER_STATUS, ASK_USER_TOOL } from '../constants.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
+import { clearAgentTitle, setAgentTitle } from '../office/agentTitles.js';
 import { clearAgentContextUsed, setAgentContextUsed } from '../office/contextGauge.js';
 import type { ExistingAgentMeta, PendingAgent } from '../office/engine/existingAgents.js';
 import {
@@ -22,7 +25,10 @@ import { setCarpetSprites } from '../office/sprites/carpetTiles.js';
 import { setPetTemplates } from '../office/sprites/petSpriteData.js';
 import {
   extractToolName,
+  isMemoryStatus,
+  isOutboxStatus,
   isSubagentToolName,
+  isWhiteboardStatus,
   setProviderCapabilities,
 } from '../office/toolUtils.js';
 import type { OfficeLayout, ToolActivity } from '../office/types.js';
@@ -266,6 +272,10 @@ export function useExtensionMessages(
   // agentToolsClear must NOT remove them — despawning and re-creating moved the
   // character to a new tile every turn. Cleared by subagentClear/agentClosed.
   const backgroundParentToolIdsRef = useRef<Record<number, Set<string>>>({});
+  // Memory-file tools running per agent: while any is, the agent is at a bookshelf.
+  const memoryToolIdsRef = useRef<Record<number, Set<string>>>({});
+  // AskUserQuestion tools running per agent: while any is, the agent waits at the phone.
+  const askToolIdsRef = useRef<Record<number, Set<string>>>({});
 
   // the office wears the cast
   useEffect(() => startOfficeSync(castStore), []);
@@ -412,8 +422,25 @@ export function useExtensionMessages(
         if (os.characters.size > 0) {
           saveAgentSeats(os);
         }
+      } else if (msg.type === 'agentCompacting') {
+        os.setCompacting(msg.id as number, msg.compacting as boolean);
+      } else if (msg.type === 'meetingEnded') {
+        os.endMeeting(msg.ids as number[]);
+      } else if (msg.type === 'whiteboardNotes') {
+        os.setWhiteboardNotes(msg.count as number);
+      } else if (msg.type === 'outboxCalls') {
+        os.setOutboxLetters(msg.count as number);
+      } else if (msg.type === 'agentsTalk') {
+        os.startTalk(msg.ids as number[], msg.waitFor as number[]);
+      } else if (msg.type === 'copilotMail') {
+        os.setCopilotMail(msg.waiting as boolean, (msg.ids as number[] | undefined) ?? []);
+      } else if (msg.type === 'memoryShelf') {
+        os.setMemoryCount(msg.count as number, msg.books ?? []);
+      } else if (msg.type === 'agentTitle') {
+        setAgentTitle(msg.id as number, msg.title as string);
       } else if (msg.type === 'agentCreated') {
         const id = msg.id as number;
+        setAgentTitle(id, msg.title as string | undefined);
         const directoryName = msg.directoryName as string | undefined;
         const isTeammate = msg.isTeammate as boolean | undefined;
         const teammateName = msg.teammateName as string | undefined;
@@ -462,9 +489,15 @@ export function useExtensionMessages(
           if (isHeadlessAgent(msg.isExternal as boolean | undefined)) {
             os.setHeadless(id, true);
           }
+          // An adopted session (a chat already open somewhere) is often found at
+          // rest: its transcript only grew some metadata. The server says nothing
+          // about an agent at rest, so starting it "working" left it typing at its
+          // PC (and sweating) until its next turn. Its next tool brings it back.
+          if (msg.isExternal === true) os.restAgent(id);
         }
         saveAgentSeats(os);
       } else if (msg.type === 'agentClosed') {
+        clearAgentTitle(msg.id as number);
         closeAgent(os, msg.id as number);
       } else if (msg.type === 'existingAgents') {
         const incoming = msg.agents as number[];
@@ -475,6 +508,8 @@ export function useExtensionMessages(
         const meta = (msg.agentMeta || {}) as Record<number, ExistingAgentMeta>;
         const directoryNames = (msg.directoryNames || {}) as Record<number, string>;
         const externalAgents = (msg.externalAgents || {}) as Record<number, boolean>;
+        const titles = (msg.titles || {}) as Record<number, string>;
+        for (const id of incoming) setAgentTitle(id, titles[id]);
         const headlessAgents: Record<number, boolean> = {};
         for (const id of incoming) {
           noteDirectoryName(directoryNames[id]);
@@ -509,6 +544,7 @@ export function useExtensionMessages(
         });
       } else if (msg.type === 'agentToolStart') {
         const id = msg.id as number;
+        os.noteProgress(id);
         const toolId = msg.toolId as string;
         const status = msg.status as string;
         const permissionActive = msg.permissionActive as boolean | undefined;
@@ -526,7 +562,26 @@ export function useExtensionMessages(
         });
         const toolName = (msg.toolName as string | undefined) ?? extractToolName(status);
         os.setAgentTool(id, toolName);
-        os.setAgentActive(id, true);
+        // A background spawn runs on after the turn: it doesn't put its lead to work
+        if (!msg.runInBackground && os.setAgentActive(id, true)) saveAgentSeats(os);
+        if (isMemoryStatus(status)) {
+          (memoryToolIdsRef.current[id] ??= new Set()).add(toolId);
+          os.startMemory(id);
+        }
+        if (isWhiteboardStatus(status)) {
+          (memoryToolIdsRef.current[id] ??= new Set()).add(toolId);
+          os.startWhiteboard(id);
+        }
+        if (isOutboxStatus(status)) {
+          (memoryToolIdsRef.current[id] ??= new Set()).add(toolId);
+          os.startOutbox(id);
+        }
+        if (toolName === ASK_USER_TOOL || status === ASK_USER_STATUS) {
+          (askToolIdsRef.current[id] ??= new Set()).add(toolId);
+          os.setAsking(id, true);
+        }
+        if (status.endsWith(PROD_STATUS_MARK)) os.setHardHat(id, true);
+        os.setCompacting(id, false); // working again: any compaction is over
         // Don't clear the permission bubble if the hook already confirmed permission is needed
         if (!permissionActive) {
           os.clearPermissionBubble(id);
@@ -563,7 +618,12 @@ export function useExtensionMessages(
         }
       } else if (msg.type === 'agentToolDone') {
         const id = msg.id as number;
+        os.noteProgress(id);
         const toolId = msg.toolId as string;
+        const memoryTools = memoryToolIdsRef.current[id];
+        if (memoryTools?.delete(toolId) && memoryTools.size === 0) os.endMemory(id);
+        const askTools = askToolIdsRef.current[id];
+        if (askTools?.delete(toolId) && askTools.size === 0) os.setAsking(id, false);
         setAgentTools((prev) => {
           const list = prev[id];
           if (!list) return prev;
@@ -574,6 +634,11 @@ export function useExtensionMessages(
         });
       } else if (msg.type === 'agentToolsClear') {
         const id = msg.id as number;
+        delete memoryToolIdsRef.current[id];
+        os.endMemory(id);
+        delete askToolIdsRef.current[id];
+        os.setAsking(id, false);
+        os.setHardHat(id, false); // the turn is over
         const bgSet = backgroundParentToolIdsRef.current[id];
         setAgentTools((prev) => omitKey(prev, id));
         // Keep sub-tool rows of live background spawns: their sub-characters
@@ -623,12 +688,14 @@ export function useExtensionMessages(
       } else if (msg.type === 'agentStatus') {
         const id = msg.id as number;
         const status = msg.status as string;
+        // A new turn, or one that ended: a compaction (even a cancelled one) is over
+        os.setCompacting(id, false);
         markSeenActivity(id);
         setAgentStatuses((prev) => {
           if (status === 'active') return omitKey(prev, id);
           return { ...prev, [id]: status };
         });
-        os.setAgentActive(id, status === 'active');
+        if (os.setAgentActive(id, status === 'active')) saveAgentSeats(os);
         if (status === 'waiting') {
           os.showWaitingBubble(id, msg.awaitingInput === true);
           playDoneSound();
@@ -674,6 +741,7 @@ export function useExtensionMessages(
         }
       } else if (msg.type === 'subagentToolStart') {
         const id = msg.id as number;
+        os.noteProgress(id);
         const parentToolId = msg.parentToolId as string;
         const toolId = msg.toolId as string;
         const status = msg.status as string;
@@ -709,6 +777,7 @@ export function useExtensionMessages(
         os.setAgentActive(subId, true);
       } else if (msg.type === 'subagentToolDone') {
         const id = msg.id as number;
+        os.noteProgress(id);
         const parentToolId = msg.parentToolId as string;
         const toolId = msg.toolId as string;
         setSubagentTools((prev) => {

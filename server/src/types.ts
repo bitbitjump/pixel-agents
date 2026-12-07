@@ -9,6 +9,10 @@ export interface AgentState {
   terminalRef?: vscode.Terminal;
   /** Whether this agent was detected from an external source (VS Code extension panel, etc.) */
   isExternal: boolean;
+  /** The other machine this agent runs on (the remote office), or undefined for this one. */
+  remoteHost?: string;
+  /** The conversation's title (a /rename, else the generated title), shown on its label. */
+  title?: string;
   projectDir: string;
   jsonlFile: string;
   fileOffset: number;
