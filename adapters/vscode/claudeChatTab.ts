@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import {
   CHAT_TAB_ENTRYPOINT_SCAN_BYTES,
   CLAUDE_ADD_TO_CHAT_COMMAND,
+  CLAUDE_CHAT_PANEL_VIEW_TYPE,
   CLAUDE_CHAT_TAB_ENTRYPOINT,
   CLAUDE_OPEN_AT_PREFERRED_LOCATION,
   CLAUDE_OPEN_CHAT_TAB_COMMAND,
@@ -86,9 +87,15 @@ export async function deliverToChatTab(
   sessionId: string,
   transcriptPath: string,
   text: string,
-): Promise<string | null> {
+  title?: string,
+): Promise<DeliveredToTab> {
   sweepInbox();
   if (!(await revealClaudeChatTab(sessionId, transcriptPath))) return null;
+  // Claude Code @-mentions into EVERY chat in view: with another one showing,
+  // the message would land there too, so it is not mentioned at all
+  await new Promise((r) => setTimeout(r, INBOX_REVEAL_SETTLE_MS));
+  const others = otherChatsInView(title);
+  if (others.length > 0) return { others };
   const dir = inboxDir();
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const file = path.join(dir, `${stamp}-${sessionId.slice(0, 8)}.md`);
@@ -102,8 +109,6 @@ export async function deliverToChatTab(
     console.warn('[Pixel Agents] Could not write the inbox file:', e);
     return null;
   }
-  // The tab must be in view before the mention goes out: it goes to the chats in view
-  await new Promise((r) => setTimeout(r, INBOX_REVEAL_SETTLE_MS));
   try {
     await vscode.commands.executeCommand(CLAUDE_ADD_TO_CHAT_COMMAND, vscode.Uri.file(file));
     return file;
@@ -112,6 +117,29 @@ export async function deliverToChatTab(
     fs.rmSync(file, { force: true });
     return null;
   }
+}
+
+/** A chat tab reached: the message file mentioned into it; or the other chats
+ *  in view that kept it from being mentioned; or null, no chat tab to reach. */
+export type DeliveredToTab = string | { others: string[] } | null;
+
+/**
+ * The Claude Code chat tabs showing in an editor group, other than the one
+ * titled `title` (the target, when it is a tab; when it is in the side bar,
+ * every tab in view is another chat). The side bar's own chat can't be seen
+ * from here: an extension can't ask whether another extension's view is shown.
+ */
+function otherChatsInView(title: string | undefined): string[] {
+  const shown: string[] = [];
+  for (const group of vscode.window.tabGroups.all) {
+    const tab = group.activeTab;
+    if (tab?.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(CLAUDE_CHAT_PANEL_VIEW_TYPE)) {
+      shown.push(tab.label);
+    }
+  }
+  const self = title ? shown.indexOf(title) : -1;
+  if (self >= 0) shown.splice(self, 1);
+  return shown;
 }
 
 function inboxDir(): string {

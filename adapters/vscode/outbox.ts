@@ -14,8 +14,20 @@ const SETTLE_MS = 1000;
 /** The line naming who an agent wants to talk to: "給：A、B" (or "To: A, B"). */
 const TO_LINE = /^\s*(?:給|to)\s*[:：]\s*(.+)$/i;
 const NAME_SEPARATORS = /[、,，;；]+/;
+/** The line naming who wrote a letter: the remote office adds "從：<session id>". */
+const FROM_LINE = /^\s*(?:從|from)\s*[:：]\s*(.+)$/i;
 
-type Delivery = 'sent' | 'input' | 'clipboard';
+/** sent: typed into its terminal; input: @-mentioned into its chat tab;
+ *  clipboard: only copied; mailed: waiting for a remote agent to fetch it. */
+export type Delivery = 'sent' | 'input' | 'clipboard' | 'mailed';
+
+/** How an agent at the table answers: a letter of its own (the user passes it on). */
+export function replyHow(topic: string, to: string): string {
+  return (
+    `要回話就寫一封信：~/.pixel-agents/outbox/${topic}-回覆.md，第一行「給：${to}」（要給好幾位就用、分開），` +
+    '下面寫你要說的話。對方可能在別台電腦、看不到你的對話紀錄，重點要寫進信裡。使用者看過按「集合」才會轉交。'
+  );
+}
 
 interface Call {
   file: string;
@@ -157,13 +169,24 @@ export class Outbox {
         });
       const text =
         `[會議桌] ${this.fromName(call)}想跟大家說（主題：${call.topic}）：\n\n${call.message}\n\n` +
-        `同桌的還有：${others.join('；')}。需要時讀他們的對話紀錄（JSONL，從最後往前讀），回應給使用者。`;
+        `同桌的還有：${others.join('；')}。需要時讀他們的對話紀錄（JSONL，從最後往前讀；在別台電腦上的讀不到）。\n\n` +
+        replyHow(
+          call.topic,
+          ids
+            .filter((o) => o !== id)
+            .map((o) => this.nameOf(o))
+            .join('、'),
+        );
       const how = await this.deliver(id, text);
       if (how === 'input') notes.push(`「${this.nameOf(id)}」的輸入框`);
       if (how === 'clipboard') notes.push(`「${this.nameOf(id)}」（剪貼簿，請貼上）`);
+      if (how === 'mailed') notes.push(`「${this.nameOf(id)}」的遠端信箱`);
     }
     void vscode.window.showInformationMessage(
-      notes.length ? `已放進：${notes.join('、')}。到各聊天室按 Enter 送出。` : '已傳給會議桌上的每一位。',
+      notes.length
+        ? `已放進：${notes.join('、')}。輸入框的到聊天室按 Enter 送出；` +
+            '遠端信箱的，對方做完手上這輪就會讀到，閒著的話到那台的聊天室隨便說一句（例如「看信」）。'
+        : '已傳給會議桌上的每一位。',
     );
   }
 
@@ -182,8 +205,14 @@ export class Outbox {
       toAt >= 0
         ? TO_LINE.exec(lines[toAt])![1].split(NAME_SEPARATORS).map((n) => n.trim().replace(/^「|」$/g, ''))
         : [topic]; // no "給：" line: the file is named after the one chat it's for
-    const message = (toAt >= 0 ? lines.filter((_, i) => i !== toAt) : lines).join('\n').trim();
-    const fromId = agentThatWrote(this.store, file);
+    const fromAt = lines.findIndex((l) => FROM_LINE.test(l));
+    const message = lines
+      .filter((_, i) => i !== toAt && i !== fromAt)
+      .join('\n')
+      .trim();
+    // A letter from another machine says who wrote it; a local one is looked up
+    const fromId =
+      fromAt >= 0 ? this.find(FROM_LINE.exec(lines[fromAt])![1]) : agentThatWrote(this.store, file);
     const toIds: number[] = [];
     const unknown: string[] = [];
     for (const n of names.filter(Boolean)) {

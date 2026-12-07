@@ -29,9 +29,10 @@
 | 筆記本 | Tech（electronics）的 NOTEBOOK（可旋轉 R；不配座位、不讓會議桌失效） 放桌上。點它 → 唯讀 Markdown 預覽顯示旁邊（兩格內最近、有人坐的座位）那隻小人上次提問後說的話；放在會議桌上則顯示正在開會的每一位，沒人在就顯示上一場會議成員。遠端機器的小人讀不到紀錄 | `adapters/vscode/notebook.ts`、`server/src/lastReply.ts`、`officeState.notebookAt`、新訊息 `openNotebook` |
 | 窗戶與小鳥 | Wall 分頁的 WINDOW。窗台上麻雀會坐、啄、跳、飛走再回來。白板送給 Copilot 的指示末尾自動加一句「做完把最終回報寫進 `~/.pixel-agents/whiteboard/replies/<標題>.md`」（暫存回信箱）；檔案出現 → 白鴿叼信停在窗台。點窗戶看回覆；沒回信時顯示 Copilot 對話紀錄（它只在下一輪開始才寫入上一輪，會落後） | `adapters/vscode/copilotWindow.ts`、`server/src/copilotReply.ts`、`sprites/windowBirds.ts`、新訊息 `copilotMail` / `openCopilotReply` |
 | 等回覆的小人去接鴿子 | 白板送出時記下便利貼作者（這次看到的工具狀態，否則翻各 agent 對話紀錄找檔名），以 sessionId 存 `~/.pixel-agents/copilot-waiters.json`。回信到 → 它走到窗下隔一格等；點窗戶讀完 →「交給它」把全文交給它（見下列「投遞」）並刪回信；「丟掉」或無人等的看完即刪 | `copilotWindow.open/discard`、`whiteboard.ts` authorOf、`officeState.updateWindowWaiters` |
-| 投遞到聊天分頁 | 會議桌、傳話、交信、外送箱共用 `deliver`：終端機直接送（多行用 bracketed paste）；Claude 聊天分頁（已開著的不接受外部文字）→ 訊息寫成 `~/.pixel-agents/inbox/<時間>-<session>.md`，切到該分頁後用 `claude-vscode.addToChat` 把檔案 @ 進輸入框，使用者按 Enter。那隻 agent 處理完（交出時閒著：下一次回合結束；忙著：第二次）擴充就刪檔；沒送出的一天後清掉。注意：@ 會送到所有「看得到」的 Claude 聊天室 | `claudeChatTab.deliverToChatTab`、`PixelAgentsViewProvider.onInboxStatus` |
-| 外送箱（agent 主動找人講話） | agent 寫 `~/.pixel-agents/outbox/<主題>.md`，第一行 `給：A、B`（聊天室名稱；沒寫就用檔名當對象），下面是要說的話。不會自己送：VS Code 通知「X 想找 A、B 講話」→ 查看；或點信件盒（Misc 的 OUTBOX「Letter Tray」，放桌上，可旋轉（正／背／側，側面左右鏡像），一則一封信封，最多畫 3 封）／沒人的會議桌打開；agent 寫外送箱時狀態為「Writing outbox x.md」，會走到信件盒旁投信。按「集合」→ 寫的人和被提到的都走到會議桌，被提到的每位收到「[會議桌]…同桌還有誰＋對話紀錄路徑」；「丟掉」刪檔，關掉則留著 | `adapters/vscode/outbox.ts`、`fileAuthor.ts`、新訊息 `openOutbox` |
-| 傳話時去會議桌 | 拖小人傳話或外送箱集合後，伺服器送 `agentsTalk {ids, waitFor}`，大家走到會議桌坐下；waitFor 裡每一位都「開始回覆又結束」才散會，最多 10 分鐘。沒有會議桌就不走 | `officeState.startTalk/updateTalks` |
+| 投遞到聊天分頁 | 會議桌、傳話、交信、外送箱共用 `deliver`：終端機直接送（多行用 bracketed paste）；Claude 聊天分頁（已開著的不接受外部文字）→ 訊息寫成 `~/.pixel-agents/inbox/<時間>-<session>.md`，切到該分頁後用 `claude-vscode.addToChat` 把檔案 @ 進輸入框，使用者按 Enter。那隻 agent 處理完（交出時閒著：下一次回合結束；忙著：第二次）擴充就刪檔；沒送出的一天後清掉。注意：Claude Code 的 @ 會送進所有「看得到」的聊天室，所以畫面上還開著別的聊天分頁時不 @，改放剪貼簿並跳警告（側邊欄的聊天偵測不到，要自己留意） | `claudeChatTab.deliverToChatTab`、`PixelAgentsViewProvider.onInboxStatus` |
+| 外送箱（agent 主動找人講話） | agent 寫 `~/.pixel-agents/outbox/<主題>.md`，第一行 `給：A、B`（聊天室名稱；沒寫就用檔名當對象），下面是要說的話。不會自己送：VS Code 通知「X 想找 A、B 講話」→ 查看；或點信件盒（Tech 的 OUTBOX「Letter Tray」，放桌上，畫在格子上半部；可旋轉（正面看得到信、背面只露出信的頂端、側面窄長，側面左右鏡像）；站在旁邊的小人是讀信的姿勢，一則一封信封，最多畫 3 封）／沒人的會議桌打開；agent 寫外送箱時狀態為「Writing outbox x.md」，會走到信件盒旁投信。按「集合」→ 寫的人和被提到的都走到會議桌，被提到的每位收到「[會議桌]…同桌還有誰＋對話紀錄路徑」；「丟掉」刪檔，關掉則留著 | `adapters/vscode/outbox.ts`、`fileAuthor.ts`、新訊息 `openOutbox` |
+| 筆記本攤開 | 有人在用才攤開：會議桌上的筆記本在有人開會時攤開；其他筆記本在旁邊座位的小人坐著工作時攤開；其餘時間闔上（畫成一半大的封面加書籤） | `officeState.openNotebooks/withNotebooks`、`errandSprites.closedNotebookSprite` |
+| 傳話時去會議桌 | 會議桌＝沒放電腦、周圍椅子最多的桌子，椅子算「件數」（一張雙人沙發算一件，客廳不會贏過會議室）。拖小人傳話或外送箱集合後，伺服器送 `agentsTalk {ids, waitFor}`，大家走到會議桌坐下；waitFor 裡每一位都「開始回覆又結束」才散會，最多 10 分鐘。沒有會議桌就不走 | `officeState.startTalk/updateTalks` |
 | 佈置時右鍵拖畫面 | 編輯模式下選家具／放家具／拿著家具時，右鍵拖曳＝平移畫面；右鍵點一下（沒拖）照舊：放下手上的家具／取消放置。畫地板、牆、地毯、區域、橡皮擦時右鍵仍是擦除 | `OfficeCanvas.erasesOnRightClick` |
 | 修：閒著坐位子流汗 | hook 模式下，JSONL 輪詢晚於 Stop hook 讀到最後的 tool_use 時不再把小人設回工作中；背景子代理的 toolStart 不讓主角變工作中 | `server/src/transcriptParser.ts`、`useExtensionMessages.ts` |
 | 冒汗＋計時 | 名牌顯示這一輪工作多久（滿 1 分鐘起）；3 分鐘沒有任何工具開始或結束就冒汗，時間變色（等你核准、整合不算） | `officeState.updateWorkClocks`、`renderer.ts` |
@@ -72,8 +73,17 @@ npx @vscode/vsce@3 package --no-dependencies --skip-license -o pixel-agents.vsix
 
 - 權限設 600。token 自己產生（例如 `python3 -c "import secrets;print(secrets.token_hex(24))"`），**不要用別人的**。
 - port 9641 jerica 已經在用了，同事請換一個沒人用的 port。
-- 遠端電腦要裝一支 python3 小程式，只轉送白名單裡的聊天室，詳細步驟請問 jerica。
+- 遠端電腦要裝一支 python3 小程式 `scripts/remote-hook.py`（放到遠端的 `~/.pixel-agents/remote-hook.py`），只轉送白名單 `~/.pixel-agents/remote-sessions` 裡的聊天室。遠端的 `~/.claude/settings.json` 要把它掛在 SessionStart、Stop、PermissionRequest、Notification、PreToolUse、PostToolUse、PostToolUseFailure、PreCompact、**UserPromptSubmit**。
 - 收到的狀態會包含檔名和指令內容，只連自己的電腦。
+
+### 跨機討論
+
+- **遠端 → 這台**：遠端小人照樣寫自己的 `~/.pixel-agents/outbox/<主題>.md`（第一行 `給：名字`）。這次 Write 隨 PostToolUse 轉過來，放進這台的外送箱，第一行加上 `從：<session>` 標明是誰寫的；遠端那份轉送成功就刪掉。
+- **這台 → 遠端**：給遠端小人的訊息（集合、傳話、會議桌、交鴿子信）存在這台的 `~/.pixel-agents/remote-mail.json`，每個 session 最多 20 則。遠端程式在兩個時機用 `GET /mail?session=…` 拿信，拿完就從信箱刪掉：
+  - 它做完一輪時（Stop）：用 `decision: block` 讓它接著讀信、接著做。
+  - 你在那台送出任何一句話時（UserPromptSubmit）：信附在那句話上。
+  閒著的遠端小人要你去那台說一句話（例如「看信」）才會收到。
+- **回話**：雙方看不到對方機器上的對話紀錄，所以會議桌的訊息會教它們寫外送箱回話，重點要寫進信裡。每一輪都要你按「集合」才轉交，不會自己聊不停。
 
 ## 已知限制
 

@@ -46,6 +46,8 @@ export const COMMAND_EXPORT_DEFAULT_LAYOUT = 'pixel-agents.exportDefaultLayout';
 // ── Claude Code chat tabs ───────────────────────────────────
 /** Claude Code's command that opens (or brings forward) a session's chat tab. */
 export const CLAUDE_OPEN_CHAT_TAB_COMMAND = 'claude-vscode.editor.open';
+/** The webview type of a Claude Code chat opened as an editor tab (VS Code prefixes it). */
+export const CLAUDE_CHAT_PANEL_VIEW_TYPE = 'claudeVSCodePanel';
 /** Its option to open where the user keeps Claude (side bar or editor tab). */
 export const CLAUDE_OPEN_AT_PREFERRED_LOCATION = 'honor-preferred-location';
 /** The `entrypoint` Claude Code writes on transcript records sent from its chat tab. */
@@ -61,6 +63,14 @@ export const REMOTE_OFFICE_BODY_LIMIT_BYTES = 256 * 1024;
 export const REMOTE_OFFICE_CWD_PREFIX = '/remote/';
 /** Wait before bringing back remembered remote sessions, so the office is up. */
 export const REMOTE_OFFICE_RESTORE_DELAY_MS = 3_000;
+/** A remote session's hook script fetches the messages waiting for it here. */
+export const REMOTE_OFFICE_MAIL_PATH = '/mail';
+/** Messages for remote sessions not fetched yet (they survive a reload). */
+export const REMOTE_OFFICE_MAIL_FILE = 'remote-mail.json';
+/** At most this many messages wait per remote session (the oldest go). */
+export const REMOTE_OFFICE_MAX_MAIL = 20;
+/** A remote agent's Write to its own outbox: forwarded to this office's outbox. */
+export const REMOTE_OUTBOX_FILE = /\/\.pixel-agents\/outbox\/([^/]+\.md)$/;
 
 // ── Memory bookshelf ──
 /** How often the memory files are counted (one book each on the bookshelves). */

@@ -154,7 +154,7 @@ export function seatsAtDesks(
 
 /** Electronics that are never a workstation: the phone agents wait at for
  *  you, the notebooks (any rotation) that show what agents last said. */
-const NOT_COMPUTERS = ['PHONE', 'NOTEBOOK'];
+const NOT_COMPUTERS = ['PHONE', 'NOTEBOOK', 'OUTBOX'];
 
 /** Tech that isn't a computer: no seat pairs with it, and a table holding it
  *  can still be the meeting table. */

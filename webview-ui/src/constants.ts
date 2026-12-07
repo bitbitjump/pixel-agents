@@ -966,6 +966,14 @@ export const SWEAT_COLOR_LIGHT = '#e6f7ff';
 // ── Window birds ──────────────────────────────────────────────
 /** The birds at the window: a sparrow, birds in the sky, and Copilot's pigeon
  *  with a letter (its reply waiting). */
+/** A shut notebook's cover (the open art's own blues, outline and red). */
+export const NOTEBOOK_COVER = {
+  outline: '#2A2030',
+  cover: '#3A5696',
+  spine: '#28386E',
+  ribbon: '#C83C46',
+} as const;
+
 export const BIRD_COLORS = {
   body: '#8a5a3a',
   head: '#6a4028',

@@ -1,6 +1,7 @@
 import {
   BIRD_COLORS,
   ERRAND_COLORS as C,
+  NOTEBOOK_COVER,
   OUTBOX_MAX_LETTERS,
   SWEAT_COLOR,
   SWEAT_COLOR_LIGHT,
@@ -140,11 +141,12 @@ const LETTER_SIDE = grid(['eeee', 'ewfe', 'ewse', 'ewse', 'efwe', 'eeee'], {
 /** Which way a letter tray is turned. */
 export type TrayView = 'front' | 'back' | 'side';
 /** Where the letters go per view: the letter art, its first column and row,
- *  and the row of the tray's near lip (letters stand behind it). */
-const TRAY_VIEWS: Record<TrayView, { letter: SpriteData; x0: number; y0: number; lip: number }> = {
-  front: { letter: LETTER, x0: 3, y0: 7, lip: 10 },
-  back: { letter: LETTER, x0: 3, y0: 9, lip: 12 },
-  side: { letter: LETTER_SIDE, x0: 6, y0: 7, lip: 13 },
+ *  the row of the tray's near lip (letters stand behind it), and how far
+ *  every other letter leans sideways. Each letter stands one row above the last. */
+const TRAY_VIEWS: Record<TrayView, { letter: SpriteData; x0: number; y0: number; lip: number; dx: number }> = {
+  front: { letter: LETTER, x0: 3, y0: 2, lip: 6, dx: 1 },
+  back: { letter: LETTER, x0: 3, y0: 1, lip: 4, dx: 1 },
+  side: { letter: LETTER_SIDE, x0: 6, y0: 2, lip: 7, dx: 0 },
 };
 const trays = new WeakMap<SpriteData, Map<number, SpriteData>>();
 
@@ -156,11 +158,11 @@ export function outboxSprite(base: SpriteData, letters: number, view: TrayView =
   if (!cache) trays.set(base, (cache = new Map()));
   const hit = cache.get(n);
   if (hit) return hit;
-  const { letter, x0: left, y0: top, lip } = TRAY_VIEWS[view];
+  const { letter, x0: left, y0: top, lip, dx } = TRAY_VIEWS[view];
   const out = base.map((row) => [...row]);
   for (let i = 0; i < n; i++) {
-    const x0 = left + (i % 2);
-    const y0 = top - 2 * i;
+    const x0 = left + dx * (i % 2);
+    const y0 = top - i;
     letter.forEach((row, y) =>
       row.forEach((c, x) => {
         const py = y0 + y;
@@ -169,5 +171,47 @@ export function outboxSprite(base: SpriteData, letters: number, view: TrayView =
     );
   }
   cache.set(n, out);
+  return out;
+}
+
+const books = new WeakMap<SpriteData, SpriteData>();
+
+/** A notebook shut: half its open size (the pages folded onto each other, along
+ *  the longer side), the cover up, a bookmark ribbon, the spine on the fold. */
+export function closedNotebookSprite(open: SpriteData): SpriteData {
+  const hit = books.get(open);
+  if (hit) return hit;
+  let top = Infinity;
+  let bottom = -1;
+  let left = Infinity;
+  let right = -1;
+  open.forEach((row, y) =>
+    row.forEach((c, x) => {
+      if (!c) return;
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+    }),
+  );
+  const out = open.map((row) => row.map(() => ''));
+  if (bottom < 0) return open;
+  const wide = right - left >= bottom - top;
+  // Folded across the long side; it stays where it lay, on the same bottom row
+  const w = wide ? Math.ceil((right - left + 1) / 2) : right - left + 1;
+  const h = wide ? bottom - top + 1 : Math.ceil((bottom - top + 1) / 2);
+  const x0 = wide ? left + Math.floor((right - left + 1 - w) / 2) : left;
+  const y0 = bottom - h + 1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
+      const spine = wide ? x === 1 : y === h - 2;
+      out[y0 + y][x0 + x] = edge ? NOTEBOOK_COVER.outline : spine ? NOTEBOOK_COVER.spine : NOTEBOOK_COVER.cover;
+    }
+  }
+  // The ribbon: down the cover near its far edge
+  const rx = x0 + w - 3;
+  for (let y = 1; y < Math.min(3, h - 1); y++) out[y0 + y][rx] = NOTEBOOK_COVER.ribbon;
+  books.set(open, out);
   return out;
 }

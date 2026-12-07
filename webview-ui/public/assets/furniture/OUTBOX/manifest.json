@@ -1,7 +1,7 @@
 {
   "id": "OUTBOX",
   "name": "Letter Tray",
-  "category": "misc",
+  "category": "electronics",
   "type": "group",
   "groupType": "rotation",
   "rotationScheme": "3-way-mirror",

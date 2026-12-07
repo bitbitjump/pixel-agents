@@ -9,11 +9,12 @@ import assert from 'node:assert/strict';
 import { beforeAll, test } from 'vitest';
 
 import { COFFEE_MIN_SEC, ERRAND_COLORS } from '../src/constants.js';
-import { isSitting } from '../src/office/engine/characters.js';
+import { getCharacterSprite, isSitting } from '../src/office/engine/characters.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
 import { PHONE_OFF_HOOK_SPRITE, PHONE_SPRITE } from '../src/office/sprites/errandSprites.js';
+import type { CharacterSprites } from '../src/office/sprites/spriteData.js';
 import type { OfficeLayout } from '../src/office/types.js';
 import { Direction, TileType } from '../src/office/types.js';
 
@@ -28,6 +29,7 @@ beforeAll(() => {
     buildDynamicCatalog({
       catalog: [
         entry('TEST_CHAIR', 'chairs', 1, 1),
+        entry('TEST_SOFA', 'chairs', 2, 1),
         entry('TEST_TABLE', 'desks', 2, 2, { isDesk: true, backgroundTiles: 1 }),
         entry('COFFEE', 'misc', 1, 1),
         entry('PHONE', 'electronics', 1, 1, { canPlaceOnSurfaces: true }),
@@ -39,6 +41,7 @@ beforeAll(() => {
       ],
       sprites: {
         TEST_CHAIR: [['c']],
+        TEST_SOFA: fill(2, 1),
         TEST_TABLE: fill(2, 2),
         COFFEE: fill(1, 1),
         PHONE: PHONE_SPRITE,
@@ -227,6 +230,25 @@ test('a notebook shows the agent in the nearest occupied seat, or the meeting', 
   assert.equal(at(6, 2), null, 'no notebook there');
 });
 
+test('a notebook lies open while its agent works, shut otherwise', () => {
+  const os = new OfficeState({
+    ...layout(),
+    furniture: [...layout().furniture, { uid: 'nb', type: 'NOTEBOOK', col: 1, row: 1 }],
+  });
+  os.addAgent(1, undefined, undefined, 'c1', true);
+  const book = () => os.furniture.find((f) => f.x === 16 && f.y === 16)!.sprite;
+  const lit = (sprite: string[][]) => sprite.flat().filter(Boolean).length;
+  os.setAgentActive(1, true);
+  run(os, 3);
+  const open = lit(book());
+  os.setAgentActive(1, false);
+  run(os, 0.5);
+  assert.ok(lit(book()) < open, 'shut: half the size');
+  os.setAgentActive(1, true);
+  run(os, 3);
+  assert.equal(lit(book()), open, 'open again at work');
+});
+
 test('the window: a sparrow on the sill, Copilot\'s pigeon while a reply waits', async () => {
   const { windowLook, windowSprite } = await import('../src/office/sprites/windowBirds.js');
   const base = Array.from({ length: 32 }, () => Array<string>(32).fill(''));
@@ -322,6 +344,53 @@ test('a turned letter tray still holds the letters and opens the outbox', () => 
   os.setOutboxLetters(1);
   assert.notEqual(tray(), empty, 'a letter in the turned tray');
   assert.equal(os.outboxAt(5 * 16 + 8, 5 * 16 + 8), 'tray');
+});
+
+test('the meeting table is the one with the most chairs, a sofa counting once', () => {
+  const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
+  const sofa = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_SOFA', col, row });
+  const os = new OfficeState({
+    ...layout(),
+    furniture: [
+      ...layout().furniture.filter((f) => f.uid !== 'table'),
+      { uid: 'meet', type: 'TEST_TABLE', col: 3, row: 4 },
+      chair('m1', 2, 4),
+      chair('m2', 5, 4),
+      chair('m3', 3, 3),
+      chair('m4', 3, 6),
+      { uid: 'lounge', type: 'TEST_TABLE', col: 7, row: 6 },
+      sofa('s1', 7, 5),
+      sofa('s2', 7, 8),
+      sofa('s3', 5, 6),
+    ],
+  });
+  assert.equal(os.meetingTable()?.uid, 'meet', 'four chairs beat three sofas (six seats)');
+});
+
+test('at the letter tray and the window an agent reads its letter, it does not sit', () => {
+  const os = new OfficeState({
+    ...layout(),
+    furniture: [...layout().furniture, { uid: 'tray', type: 'OUTBOX', col: 5, row: 5 }],
+  });
+  os.addAgent(1, undefined, undefined, 'c1', true);
+  run(os, 0.5);
+  const a = os.characters.get(1)!;
+  os.startOutbox(1);
+  run(os, 6);
+  assert.equal(a.errand?.kind, 'outbox');
+  const frame = (name: string) => [[name]];
+  const pair = (name: string) => [frame(`${name}0`), frame(`${name}1`)];
+  const byDir = <T>(make: () => T) =>
+    ({ [Direction.DOWN]: make(), [Direction.UP]: make(), [Direction.LEFT]: make(), [Direction.RIGHT]: make() }) as Record<Direction, T>;
+  const sprites = {
+    walk: byDir(() => [frame('w0'), frame('w1'), frame('w2'), frame('w3')]),
+    typing: byDir(() => pair('type')),
+    reading: byDir(() => pair('read')),
+    seated: byDir(() => frame('seated')),
+  } as unknown as CharacterSprites;
+  assert.match(getCharacterSprite(a, sprites)[0][0], /^read/);
+  a.errand = { ...a.errand!, kind: 'window' };
+  assert.match(getCharacterSprite(a, sprites)[0][0], /^read/);
 });
 
 test('a notebook (tech) on the meeting table leaves it the meeting table', () => {

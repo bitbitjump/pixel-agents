@@ -36,6 +36,7 @@ import {
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { isNotAComputer, pairWorkstations, seatsAtDesks } from '../layout/workstations.js';
 import {
+  closedNotebookSprite,
   outboxSprite,
   PHONE_OFF_HOOK_SPRITE,
   type TrayView,
@@ -982,7 +983,10 @@ export class OfficeState {
       const chairs = [...this.seats.values()].filter(
         (s) => !tiles.has(`${s.seatCol},${s.seatRow}`) && nearTiles({ col: s.seatCol, row: s.seatRow }, tiles),
       );
-      if (chairs.length < MEETING_MIN_CHAIRS || (best && chairs.length <= best.chairs)) continue;
+      // Counted as pieces of furniture, not seats: a sofa seats two but is one
+      // piece, and the living room's sofas must not outnumber the meeting room's chairs
+      const pieces = new Set(chairs.map((s) => s.uid.split(':')[0])).size;
+      if (pieces < MEETING_MIN_CHAIRS || (best && pieces <= best.chairs)) continue;
       const spots: Errand[] = chairs.map((s) => ({
         kind: 'meeting',
         col: s.seatCol,
@@ -1007,7 +1011,7 @@ export class OfficeState {
           spots.push({ kind: 'meeting', col, row, dir, uid: item.uid, sit: false });
         }
       }
-      best = { uid: item.uid, tiles, spots, chairs: chairs.length };
+      best = { uid: item.uid, tiles, spots, chairs: pieces };
     }
     this.meetingCache = { layout: this.layout, table: best };
     return best;
@@ -1029,7 +1033,12 @@ export class OfficeState {
     const uid = this.furnitureAt(worldX, worldY, (t) => t.startsWith(NOTEBOOK_TYPE));
     if (uid === null) return null;
     const item = this.layout.furniture.find((f) => f.uid === uid);
-    if (!item) return null;
+    return item ? this.notebookOwners(item) : null;
+  }
+
+  /** Whose notebook it is: on the meeting table the meeting's (the agents
+   *  there now), elsewhere the agent in the nearest occupied seat within reach. */
+  private notebookOwners(item: PlacedFurniture): { ids: number[]; meeting: boolean } {
     const table = this.meetingTable();
     if (table?.tiles.has(`${item.col},${item.row}`)) {
       const ids = [...this.characters.values()]
@@ -1046,6 +1055,47 @@ export class OfficeState {
       if (dist <= NOTEBOOK_REACH_TILES && (!best || dist < best.dist)) best = { id: ch.id, dist };
     }
     return { ids: best ? [best.id] : [], meeting: false };
+  }
+
+  /** Notebooks in use lie open: a meeting at their table (someone sat down
+   *  for it), or their agent working at its seat. The rest are shut. */
+  private openNotebooks(): Set<string> {
+    const open = new Set<string>();
+    for (const item of this.layout.furniture) {
+      if (!item.type.startsWith(NOTEBOOK_TYPE)) continue;
+      const { ids, meeting } = this.notebookOwners(item);
+      const inUse = ids.some((id) => {
+        const ch = this.characters.get(id);
+        if (!ch) return false;
+        return meeting ? onErrand(ch) : ch.isActive && isSitting(ch) && !ch.errand;
+      });
+      if (inUse) open.add(item.uid);
+    }
+    return open;
+  }
+
+  private shownNotebooks: ReadonlySet<string> = new Set();
+
+  /** Shut the notebooks nobody is using. */
+  private withNotebooks(instances: FurnitureInstance[], open: ReadonlySet<string>): FurnitureInstance[] {
+    const shut = new Map<SpriteData, string[]>();
+    for (const item of this.layout.furniture) {
+      if (!item.type.startsWith(NOTEBOOK_TYPE) || open.has(item.uid)) continue;
+      const sprite = getCatalogEntry(item.type)?.sprite;
+      if (!sprite) continue;
+      shut.set(sprite, [...(shut.get(sprite) ?? []), `${item.col},${item.row}`]);
+    }
+    if (shut.size === 0) return instances;
+    return instances.map((inst) => {
+      const at = shut.get(inst.sprite);
+      if (!at) return inst;
+      // Same art for every notebook of a turn: told apart by where it stands
+      const col = Math.round(inst.x / TILE_SIZE);
+      const row = Math.round(inst.y / TILE_SIZE);
+      return at.some((k) => k === `${col},${row}` || k === `${col},${row + 1}`)
+        ? { ...inst, sprite: closedNotebookSprite(inst.sprite) }
+        : inst;
+    });
   }
 
   /** The message went out: everyone at the meeting table goes back. */
@@ -1784,15 +1834,19 @@ export class OfficeState {
   private rebuildFurnitureInstances(
     lit = this.litWorkstations(),
     shelves = this.readingShelves(),
+    notebooks = this.openNotebooks(),
   ): void {
     this.litPcs = lit;
+    this.shownNotebooks = notebooks;
     this.litShelves = shelves;
     this.shownPhone = this.phoneLook();
     const birds = windowLook(this.furnitureAnimTimer, this.copilotMail);
     this.shownWindow = birds.key;
     this.furniture = this.withOutbox(
       this.withWindow(
-        this.withWhiteboard(this.withPhone(this.withMemoryShelves(this.pcInstances(lit)))),
+        this.withWhiteboard(
+          this.withPhone(this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks))),
+        ),
         birds,
       ),
     );
@@ -2207,13 +2261,15 @@ export class OfficeState {
     this.updateWorkClocks(dt);
     const lit = this.litWorkstations();
     const shelves = this.readingShelves();
+    const notebooks = this.openNotebooks();
     if (
       !sameSet(lit, this.litPcs) ||
       !sameSet(shelves, this.litShelves) ||
+      !sameSet(notebooks, this.shownNotebooks) ||
       this.phoneLook() !== this.shownPhone ||
       (this.hasWindow() && windowLook(this.furnitureAnimTimer, this.copilotMail).key !== this.shownWindow)
     ) {
-      this.rebuildFurnitureInstances(lit, shelves);
+      this.rebuildFurnitureInstances(lit, shelves, notebooks);
     }
 
     // ── Pet FSM ────────────────────────────────────────────────

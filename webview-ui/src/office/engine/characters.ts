@@ -475,8 +475,10 @@ export function getCharacterSprite(ch: Character, sprites: CharacterSprites): Sp
       if (onErrand(ch)) {
         const errand = ch.errand!;
         if (errand.sit) return sprites.seated[ch.dir];
-        // At the bookshelf it reads (or puts a book back); elsewhere it just stands
-        if (errand.kind === 'whiteboard' || errand.kind === 'outbox') return sprites.typing[ch.dir][ch.frame % 2];
+        // At the bookshelf it reads (or puts a book back); at the letter tray and
+        // the window it reads its letter; at the whiteboard it writes; elsewhere it just stands
+        if (errand.kind === 'whiteboard') return sprites.typing[ch.dir][ch.frame % 2];
+        if (errand.kind === 'outbox' || errand.kind === 'window') return sprites.reading[ch.dir][ch.frame % 2];
         if (errand.kind !== 'memory') return sprites.walk[ch.dir][1];
         if (!ch.isActive || isReadingTool(ch.currentTool)) return sprites.reading[ch.dir][ch.frame % 2];
         return sprites.typing[ch.dir][ch.frame % 2];

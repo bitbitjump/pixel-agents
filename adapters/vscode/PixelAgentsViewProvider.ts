@@ -102,7 +102,7 @@ import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
 import { MemoryShelf } from './memoryShelf.js';
 import { Notebook } from './notebook.js';
-import { Outbox } from './outbox.js';
+import { type Delivery, Outbox, replyHow } from './outbox.js';
 import { RemoteOffice } from './remoteOffice.js';
 import { VscodeTerminalAdapter } from './vscodeTerminalAdapter.js';
 import { Whiteboard } from './whiteboard.js';
@@ -288,7 +288,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const where = from.remoteHost
       ? `對方在另一台電腦 ${from.remoteHost} 上，對話紀錄不在這台。`
       : `對方的完整對話紀錄在 ${from.jsonlFile}（JSONL，從最後往前讀就知道它做了什麼）。`;
-    const handoff = `[來自另一個聊天室「${fromName}」的交接] 使用者請你：${request}。${where}`;
+    const handoff =
+      `[來自另一個聊天室「${fromName}」的交接] 使用者請你：${request}。${where}` +
+      // Across machines neither can read the other: answers go by letter
+      (from.remoteHost || to.remoteHost ? `\n\n${replyHow(`給${fromName}`, fromName)}` : '');
     const how = await this.deliver(toId, handoff);
     this.store.broadcast({ type: 'agentsTalk', ids: [fromId, toId], waitFor: [toId] });
     void vscode.window.showInformationMessage(this.deliveryNote(toName, how, to.remoteHost));
@@ -311,9 +314,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     });
   };
 
-  private async deliver(id: number, text: string): Promise<'sent' | 'input' | 'clipboard'> {
+  private async deliver(id: number, text: string): Promise<Delivery> {
     const agent = this.store.get(id);
     if (!agent) return 'clipboard';
+    // An agent on another machine: its hook script fetches it from the remote office
+    if (agent.remoteHost && agent.sessionId && this.remoteOffice?.mail(agent.sessionId, text)) {
+      return 'mailed';
+    }
     if (agent.terminalRef) {
       agent.terminalRef.show();
       // Several lines go in as one paste (bracketed paste), or each newline
@@ -325,15 +332,28 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     }
     await vscode.env.clipboard.writeText(text);
     const file = agent.sessionId
-      ? await deliverToChatTab(agent.sessionId, agent.jsonlFile, text)
+      ? await deliverToChatTab(agent.sessionId, agent.jsonlFile, text, agent.title)
       : null;
+    if (file && typeof file !== 'string') {
+      // Claude Code would mention it into every chat in view: only on the clipboard
+      const name = agent.title ?? `Agent ${id}`;
+      void vscode.window.showWarningMessage(
+        `畫面上還開著其他聊天室（${file.others.map((o) => `「${o}」`).join('、')}），` +
+          `Claude Code 會把 @ 訊息一起塞進去，所以給「${name}」的這則沒放進輸入框，只複製到剪貼簿。` +
+          '把其他聊天室切走或關掉再試，或直接到「' + name + '」貼上送出。',
+      );
+      return 'clipboard';
+    }
     if (!file) return 'clipboard';
     this.inboxFiles.push({ file, id, endsLeft: agent.turnActive ? 2 : 1 });
     return 'input';
   }
 
-  private deliveryNote(name: string, how: 'sent' | 'input' | 'clipboard', host?: string): string {
+  private deliveryNote(name: string, how: Delivery, host?: string): string {
     if (how === 'sent') return `已傳給「${name}」。`;
+    if (how === 'mailed') {
+      return `已放進「${name}」（在 ${host ?? '另一台電腦'} 上）的信箱：它做完手上這輪會自動讀到；閒著的話到那台的聊天室隨便說一句（例如「看信」）。`;
+    }
     if (how === 'input') return `已放進「${name}」聊天室的輸入框（一個 @ 訊息檔），到那裡按 Enter 送出。`;
     return `訊息已複製到剪貼簿，請到「${name}」的聊天室${host ? `（在 ${host} 上）` : ''}貼上送出。`;
   }
@@ -367,7 +387,11 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         );
       const text =
         `[會議桌] 使用者對大家說：${request}。` +
-        (others.length ? `同桌的還有：${others.join('；')}。需要時可以讀他們的對話紀錄（JSONL，從最後往前讀）。` : '');
+        (others.length ? `同桌的還有：${others.join('；')}。需要時可以讀他們的對話紀錄（JSONL，從最後往前讀）。` : '') +
+        // Someone at the table is on another machine: they talk by letter
+        (agents.some((o) => o.id !== a.id && (o.agent.remoteHost || a.agent.remoteHost))
+          ? `\n\n${replyHow('會議', agents.filter((o) => o.id !== a.id).map(nameOf).join('、'))}`
+          : '');
       const how = await this.deliver(a.id, text);
       if (how !== 'sent') notes.push(this.deliveryNote(nameOf(a), how, a.agent.remoteHost));
     }
