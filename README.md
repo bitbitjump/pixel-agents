@@ -1,3 +1,8 @@
+> [!NOTE]
+> **這是個人改良版，不是原專案。** Pixel Agents 由 [pablodelucca](https://github.com/pablodelucca) 與 [pixel-agents-hq](https://github.com/pixel-agents-hq/pixel-agents) 開發，以 MIT 授權釋出；原作者的著作權與授權都保留不變。我只是 fork 下來自己用，加了一些功能，改了哪些都寫在 [JERICA-FORK.md](JERICA-FORK.md)（在 `jerica` 分支）。這個 fork 跟原作者沒有關係，也不是官方版本：要裝正式版請到[原專案](https://github.com/pixel-agents-hq/pixel-agents)，有問題也請不要拿這裡的改動去打擾原作者。
+>
+> **This is a personal fork, not the original project.** Pixel Agents is made by [pablodelucca](https://github.com/pablodelucca) / [pixel-agents-hq](https://github.com/pixel-agents-hq/pixel-agents) under the MIT license; all credit and copyright belong to them. I only added features for my own use (listed in [JERICA-FORK.md](JERICA-FORK.md), `jerica` branch). It is not affiliated with or endorsed by the original authors. For the official version, use the [original repository](https://github.com/pixel-agents-hq/pixel-agents).
+
 <h1 align="center">
   <a href="https://github.com/pixel-agents-hq/pixel-agents/discussions">
     <img src="webview-ui/public/banner.png" alt="Pixel Agents" width="728">
