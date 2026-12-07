@@ -7,6 +7,9 @@
  * installer that writes through it.
  */
 
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 
 import { HOOK_SCRIPTS_DIR } from '../../../constants.js';
@@ -101,7 +104,38 @@ export function isOurHook(hook: ClaudeHookEntry['hooks'][number]): boolean {
 /** Build the shell command that Claude Code will execute for each hook event. */
 function makeHookCommand(): string {
   const scriptPath = bundledScriptPath(CLAUDE_HOOK_SCRIPT_NAME);
-  return `node "${scriptPath}"`;
+  return `${nodeCommand()} "${scriptPath}"`;
+}
+
+/**
+ * How the hook command calls Node: by its full path whenever we can find one.
+ * Claude Code runs hooks through its own shell, whose PATH need not have the
+ * `node` ours has (a Node installed under the home folder, a version manager):
+ * a bare `node` then fails every event ("node: not found") and the office
+ * silently falls back to guessing from transcripts. Found: on PATH, else the
+ * Node running us (never an Electron binary: that would open an editor), else
+ * a usual install spot. Re-resolved at every startup's install, so a moved
+ * Node is picked up.
+ */
+function nodeCommand(): string {
+  const exe = process.platform === 'win32' ? 'node.exe' : 'node';
+  const runnable = (p: string) => {
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      return fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  };
+  const candidates = [
+    ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map((d) => path.join(d, exe)),
+    ...(/^node(\.exe)?$/i.test(path.basename(process.execPath)) ? [process.execPath] : []),
+    path.join(os.homedir(), '.local', 'node', 'current', 'bin', exe),
+    '/usr/local/bin/node',
+    '/opt/homebrew/bin/node',
+  ];
+  const found = candidates.find((p) => path.isAbsolute(p) && runnable(p));
+  return found ? `"${found}"` : 'node';
 }
 
 /** Create a hook entry object for Claude's settings.json. Matcher is empty (catch-all). */

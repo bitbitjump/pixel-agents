@@ -112,6 +112,23 @@ export const ZOOM_LEVEL_HIDE_DELAY_MS = 2000;
 export const ZOOM_LEVEL_FADE_DURATION_SEC = 0.5;
 export const ZOOM_SCROLL_THRESHOLD = 50;
 export const PAN_MARGIN_FRACTION = 0.25;
+/** A right-button press that moves less than this (CSS px) is a click (walk the
+ *  selected agent there), not a pan. */
+export const RIGHT_PAN_CLICK_SLOP_PX = 4;
+/** How far one arrow-key press moves the view (CSS px; Shift moves 4x). */
+export const ARROW_PAN_STEP_PX = 48;
+export const ARROW_PAN_FAST_MULTIPLIER = 4;
+/** A left press on an agent that moves more than this (CSS px) picks it up. */
+export const CHARACTER_GRAB_SLOP_PX = 6;
+/** Where the pointer holds a picked-up character: this far above its feet (world px). */
+export const CHARACTER_HELD_GRIP_PX = 18;
+/** How fast a held character's legs kick (seconds per frame). */
+export const CHARACTER_HELD_FRAME_SEC = 0.08;
+/** Dropped at least this many tiles from its seat, a working agent counts as taken
+ *  away from its computer (and the user is asked whether to interrupt it). */
+export const CHARACTER_AWAY_FROM_DESK_TILES = 2;
+/** An idle agent put down beside another stays there this long before wandering off. */
+export const AGENT_MEET_LINGER_SEC = 8;
 
 // ── Editor ───────────────────────────────────────────────────
 export const UNDO_STACK_MAX_SIZE = 50;
@@ -877,3 +894,97 @@ export const MUSIC_VERSION_GAP_PX = 6;
 export const VERSION_LABEL_BOTTOM_PX = 10;
 /** The update notice / changelog tooltip, this far above the label's spot. */
 export const VERSION_NOTICE_ABOVE_PX = 34;
+
+// ── Memory bookshelf ──────────────────────────────────────────
+/** An agent reading or writing a memory file stays at the bookshelf at least this long. */
+export const MEMORY_SHELF_MIN_SEC = 3;
+/** Books that fit standing on the memory bookshelf (two shelves); more lie on top. */
+export const MEMORY_SHELF_STANDING_BOOKS = 18;
+/** Books that fit lying on top of the shelf. */
+export const MEMORY_SHELF_LYING_BOOKS = 6;
+export const MEMORY_SHELF_COLORS = {
+  outline: '#301c1c',
+  wood: '#885c47',
+  woodLight: '#b38857',
+  woodDark: '#5e3c2e',
+  back: '#3a2626',
+  backLit: '#7a5a2e',
+  glow: '#ffe9a0',
+  /** Book covers, each with a lighter band on its spine */
+  books: [
+    ['#b84349', '#e07a7f'],
+    ['#658eb1', '#9cc0dc'],
+    ['#63a159', '#9ccf91'],
+    ['#ad954d', '#dcc27a'],
+    ['#8a5aa8', '#bb8fd6'],
+    ['#3f8f8a', '#7cc7c0'],
+  ],
+} as const;
+
+// ── Errands: the phone (waiting for you), the coffee (compacting), the hard hat ──
+/** A compaction that never reported its end stops counting after this long. */
+export const COFFEE_MAX_SEC = 180;
+/** An agent sent for a coffee stays at least this long. */
+export const COFFEE_MIN_SEC = 3;
+/** Tiles around a coffee where an agent may sit (a sofa) or stand to drink it. */
+export const COFFEE_REACH_TILES = 2;
+/** The phone shakes on the table this often while it rings. */
+export const PHONE_RING_FRAME_SEC = 0.12;
+export const ERRAND_COLORS = {
+  phone: '#d0303a',
+  phoneDark: '#8a1820',
+  phoneLight: '#f07a80',
+  dial: '#f4ead8',
+  outline: '#2a1418',
+  hat: '#e03a2e',
+  hatDark: '#9a2018',
+  hatLight: '#ff8a70',
+  note: '#ffe066',
+  noteDark: '#d9b440',
+  pin: '#e03a2e',
+} as const;
+/** Letters drawn in the outbox's letter tray at most. */
+export const OUTBOX_MAX_LETTERS = 3;
+/** Sticky notes drawn on the whiteboard at most (two rows of four). */
+export const WHITEBOARD_MAX_NOTES = 8;
+/** The tool an agent asks the user a question with (and its status line, for
+ *  messages that carry only the status): it goes to wait at the phone. */
+export const ASK_USER_TOOL = 'AskUserQuestion';
+export const ASK_USER_STATUS = 'Waiting for your answer';
+
+// ── Work timer and sweat ──
+/** An agent working this long with no tool starting or ending breaks into a sweat. */
+export const STUCK_SWEAT_SEC = 180;
+/** The label shows how long the agent has been working from this long on. */
+export const WORK_TIMER_MIN_SEC = 60;
+/** A sweat drop falls this many pixels, one per frame of this length. */
+export const SWEAT_FALL_PX = 4;
+export const SWEAT_FRAME_SEC = 0.15;
+export const SWEAT_COLOR = '#8fd3ff';
+export const SWEAT_COLOR_LIGHT = '#e6f7ff';
+
+// ── Window birds ──────────────────────────────────────────────
+/** The birds at the window: a sparrow, birds in the sky, and Copilot's pigeon
+ *  with a letter (its reply waiting). */
+export const BIRD_COLORS = {
+  body: '#8a5a3a',
+  head: '#6a4028',
+  belly: '#e8d0a8',
+  beak: '#f0a020',
+  feet: '#c07020',
+  eye: '#1a1010',
+  sky: '#3a3040',
+  pigeon: '#f4f4f6',
+  pigeonHead: '#c4c4d0',
+  pigeonWing: '#a8a8b8',
+  letter: '#fffaf0',
+  letterEdge: '#c8b898',
+  seal: '#d0303a',
+} as const;
+/** One round of the sparrow's day at the window (sit, peck, hop, fly off, come back). */
+export const WINDOW_BIRD_CYCLE_SEC = 24;
+/** Steps per second the window's birds move in (its look changes at most this often). */
+export const WINDOW_BIRD_STEPS_PER_SEC = 8;
+
+/** Two agents talking at the meeting table go back after this long, answered or not. */
+export const TALK_MAX_SEC = 600;

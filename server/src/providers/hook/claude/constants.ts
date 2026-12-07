@@ -45,6 +45,8 @@ export const CLAUDE_HOOK_EVENTS = [
   'SubagentStop',
   'TeammateIdle',
   'TaskCompleted',
+  // Compaction starting: the agent goes for a coffee until it's done
+  'PreCompact',
 ] as const;
 
 /** Suffix of the one-time pre-modification backup of settings.json. Brand-named

@@ -81,7 +81,10 @@ import {
   sendExistingAgents,
   sendLayout,
 } from './agentManager.js';
+import { deliverToChatTab, revealClaudeChatTab } from './claudeChatTab.js';
 import {
+  BRACKETED_PASTE_END,
+  BRACKETED_PASTE_START,
   CONFIG_KEY_AUTO_SHOW_PANEL,
   CONFIG_KEY_AUTO_SPAWN_AGENT,
   GLOBAL_KEY_ALWAYS_SHOW_LABELS,
@@ -95,8 +98,14 @@ import {
   GLOBAL_KEY_WATCH_ALL_SESSIONS,
   LAYOUT_REVISION_KEY,
 } from './constants.js';
+import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
+import { MemoryShelf } from './memoryShelf.js';
+import { Notebook } from './notebook.js';
+import { Outbox } from './outbox.js';
+import { RemoteOffice } from './remoteOffice.js';
 import { VscodeTerminalAdapter } from './vscodeTerminalAdapter.js';
+import { Whiteboard } from './whiteboard.js';
 
 /** Cap on the pending-broadcast queue. If we exceed this, something has gone
  *  wrong (webviewReady never arriving) — log and drop the oldest. */
@@ -117,6 +126,18 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
   // Shared agent lifecycle core (timer Maps, scanners, hook handler, dismissal tracker)
   private runtime: AgentRuntime;
+  /** Agents from the user's other machines (remoteOffice.ts). */
+  private remoteOffice: RemoteOffice | null = null;
+  /** The memory bookshelves' book count, and opening the memory (memoryShelf.ts). */
+  private memoryShelf: MemoryShelf | null = null;
+  /** Notes for the user's other agent (whiteboard.ts). */
+  private whiteboard: Whiteboard | null = null;
+  /** The desks' notebooks: what agents last said (notebook.ts). */
+  private notebook: Notebook | null = null;
+  /** Copilot's finished replies, by pigeon at the window (copilotWindow.ts). */
+  private copilotWindow: CopilotWindow | null = null;
+  /** Agents talking to other chats (outbox.ts). */
+  private outbox: Outbox | null = null;
 
   // Global session scanning dismissal tracking
   private globalDismissedFiles = new Set<string>();
@@ -145,6 +166,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   ) {
     this.adapter = adapter;
     this.store.setAdapter(this.adapter);
+    this.store.on('broadcast', this.onInboxStatus);
     // Through the store: the panel hears it there, and so do the embedded
     // server's /ws clients.
     this.characterProfilesWatcher = watchCharacterProfiles(
@@ -207,6 +229,26 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
     // Create shared runtime (owns timer Maps, scanners, hook handler, dismissal tracker)
     this.runtime = new AgentRuntime(this.store, claudeProvider);
+    this.remoteOffice = new RemoteOffice(this.runtime, this.store);
+    this.remoteOffice.start();
+    this.memoryShelf = new MemoryShelf(this.store);
+    this.memoryShelf.start();
+    this.whiteboard = new Whiteboard(this.store, (title, authorId) =>
+      this.copilotWindow?.awaitReply(title, authorId),
+    );
+    this.whiteboard.start();
+    this.notebook = new Notebook(this.store);
+    // User/globalStorage/<our id> → User/workspaceStorage (every workspace's Copilot chats)
+    const userDir = path.dirname(path.dirname(context.globalStorageUri.fsPath));
+    this.copilotWindow = new CopilotWindow(
+      this.store,
+      this.notebook,
+      path.join(userDir, 'workspaceStorage'),
+      (id, text) => this.deliver(id, text),
+    );
+    this.copilotWindow.start();
+    this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
+    this.outbox.start();
 
     this.initServer();
   }
@@ -222,6 +264,152 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   /** Post a message to the webview, or buffer it if the iframe isn't ready
    *  yet. Drops silently when no view exists at all (matches prior behavior).
    *  Flushed by the `webviewReady` handler in resolveWebviewView. */
+  /**
+   * One agent was put down beside another: ask what the first should pass on,
+   * then hand it to the second with where to read the first's conversation.
+   * A terminal agent gets it typed and sent; a chat-tab session gets it in its
+   * input box (Claude Code cannot be told to send it), and on the clipboard
+   * for when the tab was already open and Claude Code would not fill it.
+   */
+  private async pairAgents(fromId: number, toId: number): Promise<void> {
+    const from = this.store.get(fromId);
+    const to = this.store.get(toId);
+    if (!from || !to || fromId === toId) return;
+    const fromName = from.title ?? `Agent ${fromId}`;
+    const toName = to.title ?? `Agent ${toId}`;
+    const ask = await vscode.window.showInputBox({
+      title: `「${fromName}」→「${toName}」`,
+      prompt: `要「${fromName}」跟「${toName}」說什麼？`,
+      placeHolder: '例如：把你剛剛的改動同步給他',
+      ignoreFocusOut: true,
+    });
+    const request = ask?.replace(/\s+/g, ' ').trim();
+    if (!request) return;
+    const where = from.remoteHost
+      ? `對方在另一台電腦 ${from.remoteHost} 上，對話紀錄不在這台。`
+      : `對方的完整對話紀錄在 ${from.jsonlFile}（JSONL，從最後往前讀就知道它做了什麼）。`;
+    const handoff = `[來自另一個聊天室「${fromName}」的交接] 使用者請你：${request}。${where}`;
+    const how = await this.deliver(toId, handoff);
+    this.store.broadcast({ type: 'agentsTalk', ids: [fromId, toId], waitFor: [toId] });
+    void vscode.window.showInformationMessage(this.deliveryNote(toName, how, to.remoteHost));
+  }
+
+  /** Get a message to an agent: typed into its terminal and sent; into its chat
+   *  tab's input box (and the clipboard); or, failing both, the clipboard only. */
+  /** Messages @-mentioned into chat tabs, removed once their agent has dealt
+   *  with them: the turn it was sent in has ended. An agent idle when it got
+   *  one ends that turn next; a busy one ends its current turn first. (A
+   *  text-only turn reports no start with hooks on, only its end: so ends are
+   *  counted.) Never sent, the inbox's day-old sweep takes it. */
+  private inboxFiles: Array<{ file: string; id: number; endsLeft: number }> = [];
+  private readonly onInboxStatus = (msg: Record<string, unknown>): void => {
+    if (msg.type !== 'agentStatus' || msg.status !== 'waiting' || this.inboxFiles.length === 0) return;
+    this.inboxFiles = this.inboxFiles.filter((m) => {
+      if (m.id !== msg.id || --m.endsLeft > 0) return true;
+      fs.rmSync(m.file, { force: true });
+      return false;
+    });
+  };
+
+  private async deliver(id: number, text: string): Promise<'sent' | 'input' | 'clipboard'> {
+    const agent = this.store.get(id);
+    if (!agent) return 'clipboard';
+    if (agent.terminalRef) {
+      agent.terminalRef.show();
+      // Several lines go in as one paste (bracketed paste), or each newline
+      // would send what came before it as a message of its own
+      const body = text.includes('\n') ? `${BRACKETED_PASTE_START}${text}${BRACKETED_PASTE_END}` : text;
+      agent.terminalRef.sendText(body, false);
+      agent.terminalRef.sendText('\r', false);
+      return 'sent';
+    }
+    await vscode.env.clipboard.writeText(text);
+    const file = agent.sessionId
+      ? await deliverToChatTab(agent.sessionId, agent.jsonlFile, text)
+      : null;
+    if (!file) return 'clipboard';
+    this.inboxFiles.push({ file, id, endsLeft: agent.turnActive ? 2 : 1 });
+    return 'input';
+  }
+
+  private deliveryNote(name: string, how: 'sent' | 'input' | 'clipboard', host?: string): string {
+    if (how === 'sent') return `已傳給「${name}」。`;
+    if (how === 'input') return `已放進「${name}」聊天室的輸入框（一個 @ 訊息檔），到那裡按 Enter 送出。`;
+    return `訊息已複製到剪貼簿，請到「${name}」的聊天室${host ? `（在 ${host} 上）` : ''}貼上送出。`;
+  }
+
+
+  /** Agents gathered at the meeting table: one message, to every one of them,
+   *  each told who else is at the table and where their transcripts are. */
+  private async startMeeting(ids: number[]): Promise<void> {
+    const agents = ids
+      .map((id) => ({ id, agent: this.store.get(id) }))
+      .filter((a): a is { id: number; agent: NonNullable<typeof a.agent> } => !!a.agent);
+    if (agents.length === 0) return;
+    const nameOf = (a: { id: number; agent: { title?: string } }) => a.agent.title ?? `Agent ${a.id}`;
+    const names = agents.map(nameOf);
+    const ask = await vscode.window.showInputBox({
+      title: `會議桌：${names.join('、')}`,
+      prompt: `要跟會議桌上的 ${agents.length} 位說什麼？`,
+      placeHolder: '例如：大家把各自的進度整理一下，互相確認有沒有衝突',
+      ignoreFocusOut: true,
+    });
+    const request = ask?.replace(/\s+/g, ' ').trim();
+    if (!request) return;
+    const notes: string[] = [];
+    for (const a of agents) {
+      const others = agents
+        .filter((o) => o.id !== a.id)
+        .map((o) =>
+          o.agent.remoteHost
+            ? `「${nameOf(o)}」（在 ${o.agent.remoteHost} 上，紀錄不在這台）`
+            : `「${nameOf(o)}」（對話紀錄：${o.agent.jsonlFile}）`,
+        );
+      const text =
+        `[會議桌] 使用者對大家說：${request}。` +
+        (others.length ? `同桌的還有：${others.join('；')}。需要時可以讀他們的對話紀錄（JSONL，從最後往前讀）。` : '');
+      const how = await this.deliver(a.id, text);
+      if (how !== 'sent') notes.push(this.deliveryNote(nameOf(a), how, a.agent.remoteHost));
+    }
+    this.notebook?.meetingHeld(agents.map((a) => a.id));
+    this.store.broadcast({ type: 'meetingEnded', ids: agents.map((a) => a.id) });
+    void vscode.window.showInformationMessage(
+      notes.length ? notes.join(' ') : `已傳給會議桌上的 ${agents.length} 位。`,
+    );
+  }
+
+  /**
+   * A working agent was carried away from its computer. Ask first, then send
+   * Esc to its terminal: the same as pressing Esc in Claude Code, which stops
+   * the turn and keeps the conversation. A chat-tab session has no terminal
+   * and Claude Code offers no command to interrupt it, so it is only told so.
+   */
+  private async confirmInterrupt(id: number): Promise<void> {
+    const agent = this.store.get(id);
+    if (!agent) return;
+    const name = agent.title ?? `Agent ${id}`;
+    if (!agent.terminalRef) {
+      void vscode.window.showInformationMessage(
+        agent.remoteHost
+          ? `「${name}」在 ${agent.remoteHost} 上執行，無法從這裡中止；請到那台的聊天室按停止。`
+          : `「${name}」在 Claude 聊天面板裡執行，無法從辦公室中止；請到它的聊天室按停止。`,
+      );
+      return;
+    }
+    const stop = '中止';
+    const choice = await vscode.window.showWarningMessage(
+      `要中止「${name}」目前的工作嗎？`,
+      {
+        modal: true,
+        detail: '會對它的終端機送出 Esc，和在終端機按 Esc 一樣：停下手上的動作，對話保留，之後可以叫它繼續。',
+      },
+      stop,
+    );
+    if (choice === stop && this.store.get(id)?.terminalRef === agent.terminalRef) {
+      agent.terminalRef.sendText('\x1b', false);
+    }
+  }
+
   private sendOrBuffer(message: Record<string, unknown>): void {
     const wv = this.webview;
     if (!wv) return;
@@ -526,8 +714,27 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             if (lead?.terminalRef) {
               lead.terminalRef.show();
             }
+          } else if (agent.sessionId && agent.jsonlFile) {
+            // A session running in a Claude Code chat tab: bring that tab forward
+            void revealClaudeChatTab(agent.sessionId, agent.jsonlFile);
           }
         }
+      } else if (message.type === 'openOutbox') {
+        void this.outbox?.open();
+      } else if (message.type === 'openCopilotReply') {
+        void this.copilotWindow?.open();
+      } else if (message.type === 'openNotebook') {
+        void this.notebook?.open(message.ids, message.meeting);
+      } else if (message.type === 'openWhiteboard') {
+        void this.whiteboard?.open();
+      } else if (message.type === 'openMemory') {
+        void this.memoryShelf?.open(message.path);
+      } else if (message.type === 'startMeeting') {
+        void this.startMeeting(message.ids);
+      } else if (message.type === 'pairAgents') {
+        void this.pairAgents(message.fromId, message.toId);
+      } else if (message.type === 'interruptAgent') {
+        void this.confirmInterrupt(message.id);
       } else if (message.type === 'closeAgent') {
         const agent = this.store.get(message.id);
         if (agent) {
@@ -976,6 +1183,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             sendLayout(this.webview, this.defaultLayout);
             // Send agent statuses AFTER layoutLoaded so characters exist when messages arrive
             sendCurrentAgentStatuses(this.store, this.webview);
+            this.memoryShelf?.refresh(true);
+            this.whiteboard?.refresh(true);
+            this.copilotWindow?.refresh(true);
+            this.outbox?.refresh(true);
             this.startLayoutWatcher();
           }
         })();
@@ -1204,6 +1415,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
   dispose() {
     this.pixelAgentsServer?.stop();
+    this.remoteOffice?.dispose();
+    this.memoryShelf?.dispose();
+    this.whiteboard?.dispose();
+    this.copilotWindow?.dispose();
+    this.outbox?.dispose();
+    this.store.off('broadcast', this.onInboxStatus);
+    this.notebook?.dispose();
     this.pixelAgentsServer = null;
     this.runtime.dispose();
     this.layoutWatcher?.dispose();

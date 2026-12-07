@@ -349,3 +349,34 @@ describe('transcriptParser: teammate spawn results (new-harness implicit teams)'
     expect(agent.isTeamLead).toBeUndefined();
   });
 });
+
+describe('transcriptParser: hooks own the turn state', () => {
+  it('a tool_use read after the Stop hook does not wake the agent back up', () => {
+    setHookProvider(claudeProvider);
+    const agents = new AgentStateStore();
+    const agent = createTestAgent({ hookDelivered: true, isWaiting: true, turnActive: false });
+    agents.set(1, agent);
+    const messages: Array<Record<string, unknown>> = [];
+    agents.on('broadcast', (msg) => messages.push(msg as Record<string, unknown>));
+    processTranscriptLine(
+      1,
+      agentToolUseRecord('toolu_late', 'Bash', { command: 'ls' }),
+      agents,
+      new Map(),
+      new Map(),
+    );
+    expect(messages.some((m) => m.type === 'agentStatus' && m.status === 'active')).toBe(false);
+    expect(agent.isWaiting).toBe(true);
+    expect(agent.turnActive).toBe(false);
+  });
+
+  it('without hooks the transcript still marks the turn active', () => {
+    setHookProvider(claudeProvider);
+    const agents = new AgentStateStore();
+    agents.set(1, createTestAgent({ isWaiting: true }));
+    const messages: Array<Record<string, unknown>> = [];
+    agents.on('broadcast', (msg) => messages.push(msg as Record<string, unknown>));
+    processTranscriptLine(1, agentToolUseRecord('toolu_1', 'Bash', { command: 'ls' }), agents, new Map(), new Map());
+    expect(messages.some((m) => m.type === 'agentStatus' && m.status === 'active')).toBe(true);
+  });
+});

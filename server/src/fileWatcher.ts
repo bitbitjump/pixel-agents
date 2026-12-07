@@ -256,8 +256,16 @@ export function readNewLines(
 const trackedProjectDirs = new Set<string>();
 
 /** Check if a project dir is tracked by the workspace scanner. */
+/** Project dirs whose external sessions are always adopted, though nothing
+ *  scans them (the remote office's pseudo-dirs for other machines). */
+const adoptableProjectDirs = new Set<string>();
+
+export function addAdoptableProjectDir(dir: string): void {
+  adoptableProjectDirs.add(dir);
+}
+
 export function isTrackedProjectDir(dir: string): boolean {
-  if (trackedProjectDirs.has(dir)) return true;
+  if (trackedProjectDirs.has(dir) || adoptableProjectDirs.has(dir)) return true;
   // Case-insensitive fallback for Windows (drive letter casing: c:\ vs C:\)
   for (const tracked of trackedProjectDirs) {
     if (pathsMatch(tracked, dir)) return true;

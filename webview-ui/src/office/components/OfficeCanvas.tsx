@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  ARROW_PAN_FAST_MULTIPLIER,
+  ARROW_PAN_STEP_PX,
   CAMERA_FOLLOW_LERP,
   CAMERA_FOLLOW_SNAP_THRESHOLD,
+  CHARACTER_GRAB_SLOP_PX,
   OFFICE_CANVAS_TEST_ID,
   PAN_MARGIN_FRACTION,
+  RIGHT_PAN_CLICK_SLOP_PX,
   ZOOM_MAX,
   ZOOM_MIN,
   ZOOM_SCROLL_THRESHOLD,
@@ -22,6 +26,9 @@ import type { ButtonBounds } from '../engine/selectionButtons.js';
 import { selectionButtonAt as buttonAt } from '../engine/selectionButtons.js';
 import { EditTool, TILE_SIZE } from '../types.js';
 import { computeNormalModeCursor } from './officeCanvasCursor.js';
+
+/** The memory book's name shows this far from the pointer. */
+const BOOK_TIP_OFFSET_PX = 12;
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
 
 /**
@@ -32,6 +39,18 @@ import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
  */
 function dragMoveCursor(editorState: EditorState): string {
   return editorState.dragDuplicate ? 'copy' : 'grabbing';
+}
+
+/** Paint tools erase with the right button; furniture tools pan with it. */
+function erasesOnRightClick(editorState: EditorState): boolean {
+  const tool = editorState.activeTool;
+  return (
+    tool === EditTool.TILE_PAINT ||
+    tool === EditTool.WALL_PAINT ||
+    tool === EditTool.ERASE ||
+    tool === EditTool.CARPET_PAINT ||
+    tool === EditTool.AREA_PAINT
+  );
 }
 
 interface OfficeCanvasProps {
@@ -82,11 +101,21 @@ export function OfficeCanvas({
   tapSelectsFirst = false,
 }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** The memory book under the pointer: its name shows beside it. */
+  const [bookTip, setBookTip] = useState<{ name: string; x: number; y: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
   // Middle-mouse pan state (imperative, no re-renders)
   const isPanningRef = useRef(false);
   const panStartRef = useRef({ mouseX: 0, mouseY: 0, panX: 0, panY: 0 });
+  /** Which button drives the pan (1 = middle, 2 = right) and whether it has
+   *  moved past the click slop: a right press that never did is a click. */
+  const panButtonRef = useRef(1);
+  const panMovedRef = useRef(false);
+  /** A left press on an agent: becomes a pick-up once it moves past the slop. */
+  const grabRef = useRef<{ id: number; mouseX: number; mouseY: number } | null>(null);
+  /** The click that ends a pick-up is not a click on the agent. */
+  const suppressClickRef = useRef(false);
   // Delete/rotate button bounds (updated each frame by renderer)
   const deleteButtonBoundsRef = useRef<ButtonBounds | null>(null);
   const rotateButtonBoundsRef = useRef<ButtonBounds | null>(null);
@@ -302,11 +331,41 @@ export function OfficeCanvas({
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       // Handle middle-mouse panning
+      // Holding an agent (or about to pick one up)
+      if (grabRef.current) {
+        const pos = screenToWorld(e.clientX, e.clientY);
+        if (officeState.heldAgentId === null) {
+          const moved = Math.hypot(
+            e.clientX - grabRef.current.mouseX,
+            e.clientY - grabRef.current.mouseY,
+          );
+          if (moved >= CHARACTER_GRAB_SLOP_PX && pos) {
+            officeState.pickUp(grabRef.current.id, pos.worldX, pos.worldY);
+            const canvas = canvasRef.current;
+            if (canvas) canvas.style.cursor = 'grabbing';
+          }
+        } else if (pos) {
+          officeState.moveHeld(pos.worldX, pos.worldY);
+        }
+        if (officeState.heldAgentId !== null) return;
+      }
+
       if (isPanningRef.current) {
+        const cssDx = e.clientX - panStartRef.current.mouseX;
+        const cssDy = e.clientY - panStartRef.current.mouseY;
+        if (!panMovedRef.current) {
+          if (Math.hypot(cssDx, cssDy) < RIGHT_PAN_CLICK_SLOP_PX) return;
+          panMovedRef.current = true;
+          // Break camera follow + greeter centering on manual pan
+          officeState.breakCameraFollow();
+          const canvas = canvasRef.current;
+          if (canvas) canvas.style.cursor = 'grabbing';
+        }
         const dpr = window.devicePixelRatio || 1;
-        const dx = (e.clientX - panStartRef.current.mouseX) * dpr;
-        const dy = (e.clientY - panStartRef.current.mouseY) * dpr;
-        panRef.current = clampPan(panStartRef.current.panX + dx, panStartRef.current.panY + dy);
+        panRef.current = clampPan(
+          panStartRef.current.panX + cssDx * dpr,
+          panStartRef.current.panY + cssDy * dpr,
+        );
         return;
       }
 
@@ -429,6 +488,13 @@ export function OfficeCanvas({
         });
       }
       officeState.hoveredAgentId = hitId;
+      // A book on the memory shelf: its memory's name by the pointer
+      const book = hitId === null && petId === null ? officeState.bookAt(pos.worldX, pos.worldY) : null;
+      const box = containerRef.current?.getBoundingClientRect();
+      setBookTip(
+        book && box ? { name: book.name, x: e.clientX - box.left, y: e.clientY - box.top } : null,
+      );
+      if (book && canvas) canvas.style.cursor = 'pointer';
     },
     [
       officeState,
@@ -447,21 +513,32 @@ export function OfficeCanvas({
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       unlockAudio();
-      // Middle mouse button (button 1) starts panning
-      if (e.button === 1) {
+      // Middle mouse button (button 1), the right button outside the editor,
+      // or the right button with a furniture tool (where nothing is erased)
+      // drags the view. The pan starts once the press moves past the click
+      // slop, so a right click still walks the selected agent / puts down the
+      // held piece (on mouse up).
+      if (e.button === 1 || (e.button === 2 && (!isEditMode || !erasesOnRightClick(editorState)))) {
         e.preventDefault();
-        // Break camera follow + greeter centering on manual pan
-        officeState.breakCameraFollow();
         isPanningRef.current = true;
+        panButtonRef.current = e.button;
+        panMovedRef.current = false;
         panStartRef.current = {
           mouseX: e.clientX,
           mouseY: e.clientY,
           panX: panRef.current.x,
           panY: panRef.current.y,
         };
-        const canvas = canvasRef.current;
-        if (canvas) canvas.style.cursor = 'grabbing';
         return;
+      }
+
+      // A left press on an agent may become a pick-up (see handleMouseMove)
+      if (e.button === 0 && !isEditMode) {
+        const pos = screenToWorld(e.clientX, e.clientY);
+        const hitId = pos ? officeState.getCharacterAt(pos.worldX, pos.worldY) : null;
+        const hit = hitId !== null ? officeState.characters.get(hitId) : undefined;
+        grabRef.current =
+          hit && !hit.isSubagent ? { id: hit.id, mouseX: e.clientX, mouseY: e.clientY } : null;
       }
 
       // Right-click in edit mode for erasing
@@ -469,11 +546,7 @@ export function OfficeCanvas({
         const tile = screenToTile(e.clientX, e.clientY);
         if (
           tile &&
-          (editorState.activeTool === EditTool.TILE_PAINT ||
-            editorState.activeTool === EditTool.WALL_PAINT ||
-            editorState.activeTool === EditTool.ERASE ||
-            editorState.activeTool === EditTool.CARPET_PAINT ||
-            editorState.activeTool === EditTool.AREA_PAINT)
+          erasesOnRightClick(editorState)
         ) {
           const layout = officeState.getLayout();
           if (tile.col >= 0 && tile.col < layout.cols && tile.row >= 0 && tile.row < layout.rows) {
@@ -544,12 +617,56 @@ export function OfficeCanvas({
 
   const handleMouseUp = useCallback(
     (e: React.MouseEvent) => {
-      if (e.button === 1) {
+      if (e.button === 0 && grabRef.current) {
+        grabRef.current = null;
+        if (officeState.heldAgentId !== null) {
+          const dropped = officeState.drop();
+          suppressClickRef.current = true;
+          const canvas = canvasRef.current;
+          if (canvas) canvas.style.cursor = 'default';
+          // Put down beside another agent: ask what it should pass on
+          if (dropped && dropped.nextToId !== null) {
+            transport.send({
+              type: 'pairAgents',
+              fromId: dropped.agentId,
+              toId: dropped.nextToId,
+            });
+          } else if (dropped?.awayFromDesk) {
+            // A working agent taken away from its computer: offer to interrupt it
+            transport.send({ type: 'interruptAgent', id: dropped.agentId });
+          }
+          return;
+        }
+      }
+      if (isPanningRef.current && e.button === panButtonRef.current) {
         isPanningRef.current = false;
         const canvas = canvasRef.current;
         if (canvas) canvas.style.cursor = isEditMode ? 'crosshair' : 'default';
+        // A right click that never dragged, in the editor: put down the held
+        // piece (or the Copy tool) / stop placing
+        if (e.button === 2 && !panMovedRef.current && isEditMode) {
+          if (editorState.activeTool === EditTool.FURNITURE_PICK) {
+            editorState.activeTool = EditTool.FURNITURE_PLACE;
+            editorState.clearGhost();
+            onEditorSelectionChange();
+          } else if (
+            editorState.activeTool === EditTool.FURNITURE_PLACE &&
+            editorState.placing !== null
+          ) {
+            editorState.placing = null;
+            editorState.clearGhost();
+            onEditorSelectionChange();
+          }
+          return;
+        }
+        // ...outside it: walk the selected agent there
+        if (e.button === 2 && !panMovedRef.current && officeState.selectedAgentId !== null) {
+          const tile = screenToTile(e.clientX, e.clientY);
+          if (tile) officeState.walkToTile(officeState.selectedAgentId, tile.col, tile.row);
+        }
         return;
       }
+      if (e.button === 1) return;
       if (e.button === 2) {
         isEraseDraggingRef.current = false;
         // Close the in-progress stroke so the next stroke starts a fresh undo
@@ -603,6 +720,8 @@ export function OfficeCanvas({
     [
       editorState,
       isEditMode,
+      officeState,
+      screenToTile,
       onDrop,
       onEditorSelectionChange,
       onRotateSelected,
@@ -659,6 +778,56 @@ export function OfficeCanvas({
         return;
       }
 
+      // A notebook: what the agents beside it (or at the meeting) last said
+      const notebook = officeState.notebookAt(pos.worldX, pos.worldY);
+      if (notebook) {
+        transport.send({ type: 'openNotebook', ids: notebook.ids, meeting: notebook.meeting });
+        return;
+      }
+
+      // The meeting table, with agents at it: tell them all something
+      const attendees = officeState.meetingAt(pos.worldX, pos.worldY);
+      if (attendees && attendees.length > 0) {
+        transport.send({ type: 'startMeeting', ids: attendees });
+        return;
+      }
+      // Nobody at it: what agents asked to talk about (the outbox)
+      if (attendees) {
+        transport.send({ type: 'openOutbox' });
+        return;
+      }
+
+      // A book: open that memory
+      const book = officeState.bookAt(pos.worldX, pos.worldY);
+      if (book) {
+        transport.send({ type: 'openMemory', path: book.path });
+        return;
+      }
+
+      // The whiteboard: read its notes and send them on
+      if (officeState.whiteboardAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openWhiteboard' });
+        return;
+      }
+
+      // A letter tray: the calls agents left in the outbox
+      if (officeState.outboxAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openOutbox' });
+        return;
+      }
+
+      // A window: Copilot's latest reply (its pigeon brings the finished ones)
+      if (officeState.windowAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openCopilotReply' });
+        return;
+      }
+
+      // A bookshelf: open the agents' memory
+      if (officeState.bookshelfAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openMemory' });
+        return;
+      }
+
       // No agent hit — check seat click while agent is selected
       if (officeState.selectedAgentId !== null) {
         const selectedCh = officeState.characters.get(officeState.selectedAgentId);
@@ -702,6 +871,10 @@ export function OfficeCanvas({
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       if (isEditMode) return; // handled by mouseDown/mouseUp
+      if (suppressClickRef.current) {
+        suppressClickRef.current = false;
+        return;
+      }
       performTap(e.clientX, e.clientY);
     },
     [isEditMode, performTap],
@@ -709,6 +882,9 @@ export function OfficeCanvas({
 
   const handleMouseLeave = useCallback(() => {
     isPanningRef.current = false;
+    // Carried out of the office: put the agent down where it was last held
+    grabRef.current = null;
+    if (officeState.heldAgentId !== null) officeState.drop();
     editorState.selectionButtonHover = null;
     editorState.selectionButtonPressed = null;
     isEraseDraggingRef.current = false;
@@ -719,6 +895,7 @@ export function OfficeCanvas({
     editorState.ghostRow = -1;
     officeState.hoveredAgentId = null;
     officeState.hoveredTile = null;
+    setBookTip(null);
 
     // Reset cursor in non-edit mode so pointer doesn't get stuck after hovering a pet.
     if (!isEditMode) {
@@ -751,17 +928,11 @@ export function OfficeCanvas({
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
+      // No browser menu over the office. A right click walks the selected
+      // agent on mouse up (handleMouseUp), so a right drag can pan instead.
       e.preventDefault();
-      if (isEditMode) return;
-      // Right-click to walk selected agent to tile
-      if (officeState.selectedAgentId !== null) {
-        const tile = screenToTile(e.clientX, e.clientY);
-        if (tile) {
-          officeState.walkToTile(officeState.selectedAgentId, tile.col, tile.row);
-        }
-      }
     },
-    [isEditMode, officeState, screenToTile],
+    [],
   );
 
   // Wheel: Ctrl+wheel to zoom, plain wheel/trackpad to pan
@@ -801,6 +972,36 @@ export function OfficeCanvas({
     return () => canvas.removeEventListener('wheel', handleWheel);
   }, [handleWheel]);
 
+  // Arrow keys move the view (Shift: further), unless a text field or the
+  // terminal has the keyboard.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const step: Record<string, [number, number]> = {
+        ArrowLeft: [1, 0],
+        ArrowRight: [-1, 0],
+        ArrowUp: [0, 1],
+        ArrowDown: [0, -1],
+      };
+      const dir = step[e.key];
+      if (!dir || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable ||
+          target.closest('input, textarea, select, [role="slider"], .xterm') !== null)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      const px =
+        ARROW_PAN_STEP_PX * (e.shiftKey ? ARROW_PAN_FAST_MULTIPLIER : 1) * (window.devicePixelRatio || 1);
+      officeState.breakCameraFollow();
+      panRef.current = clampPan(panRef.current.x + dir[0] * px, panRef.current.y + dir[1] * px);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [officeState, panRef, clampPan]);
+
   // Touch: one-finger pan, two-finger pinch zoom, short tap = click.
   useCanvasTouchGestures({
     canvasRef,
@@ -832,6 +1033,21 @@ export function OfficeCanvas({
         onContextMenu={handleContextMenu}
         className="block touch-none"
       />
+      {bookTip && (
+        <div
+          className="absolute pointer-events-none whitespace-nowrap px-4 py-2 text-sm"
+          style={{
+            left: bookTip.x + BOOK_TIP_OFFSET_PX,
+            top: bookTip.y + BOOK_TIP_OFFSET_PX,
+            background: 'var(--pixel-bg)',
+            border: '2px solid var(--pixel-border)',
+            boxShadow: 'var(--pixel-shadow)',
+            color: 'var(--pixel-text)',
+          }}
+        >
+          {bookTip.name}
+        </div>
+      )}
     </div>
   );
 }

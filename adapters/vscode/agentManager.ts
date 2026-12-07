@@ -510,12 +510,16 @@ export function sendExistingAgents(
   // Include directoryName and isExternal per agent
   const directoryNames: Record<number, string> = {};
   const externalAgents: Record<number, boolean> = {};
+  const titles: Record<number, string> = {};
   for (const [id, agent] of agents) {
     if (agent.directoryName) {
       directoryNames[id] = agent.directoryName;
     }
     if (agent.isExternal) {
       externalAgents[id] = true;
+    }
+    if (agent.title) {
+      titles[id] = agent.title;
     }
   }
   console.log(
@@ -528,6 +532,7 @@ export function sendExistingAgents(
     agentMeta,
     directoryNames,
     externalAgents,
+    titles,
   });
   // Note: sendCurrentAgentStatuses is called separately AFTER layoutLoaded
   // so that agentStatus/agentToolStart messages arrive after characters are created.

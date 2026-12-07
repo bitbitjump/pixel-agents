@@ -42,3 +42,67 @@ export const CONFIG_KEY_AUTO_SPAWN_AGENT = 'pixel-agents.autoSpawnAgent';
 export const VIEW_ID = 'pixel-agents.panelView';
 export const COMMAND_SHOW_PANEL = 'pixel-agents.showPanel';
 export const COMMAND_EXPORT_DEFAULT_LAYOUT = 'pixel-agents.exportDefaultLayout';
+
+// ── Claude Code chat tabs ───────────────────────────────────
+/** Claude Code's command that opens (or brings forward) a session's chat tab. */
+export const CLAUDE_OPEN_CHAT_TAB_COMMAND = 'claude-vscode.editor.open';
+/** Its option to open where the user keeps Claude (side bar or editor tab). */
+export const CLAUDE_OPEN_AT_PREFERRED_LOCATION = 'honor-preferred-location';
+/** The `entrypoint` Claude Code writes on transcript records sent from its chat tab. */
+export const CLAUDE_CHAT_TAB_ENTRYPOINT = 'claude-vscode';
+/** How much of a transcript's end is read to find who wrote its newest record. */
+export const CHAT_TAB_ENTRYPOINT_SCAN_BYTES = 256 * 1024;
+
+// ── Remote office (agents from the user's other machines) ──
+export const REMOTE_OFFICE_CONFIG_FILE = 'remote-office.json';
+export const REMOTE_OFFICE_HOOK_PATH = '/hook';
+export const REMOTE_OFFICE_BODY_LIMIT_BYTES = 256 * 1024;
+/** Remote agents are filed under this pseudo-path + the machine's name. */
+export const REMOTE_OFFICE_CWD_PREFIX = '/remote/';
+/** Wait before bringing back remembered remote sessions, so the office is up. */
+export const REMOTE_OFFICE_RESTORE_DELAY_MS = 3_000;
+
+// ── Memory bookshelf ──
+/** How often the memory files are counted (one book each on the bookshelves). */
+export const MEMORY_SHELF_POLL_MS = 10_000;
+export const MEMORY_DIR_NAME = 'memory';
+/** The memory's index file, opened when a bookshelf is clicked. */
+export const MEMORY_INDEX_FILE = 'MEMORY.md';
+
+// ── Whiteboard (notes for the user's other agent) ──
+/** How often the whiteboard folder is checked for new notes. */
+export const WHITEBOARD_POLL_MS = 3_000;
+/** Sent notes are moved here, inside the whiteboard folder. */
+export const WHITEBOARD_SENT_DIR = 'sent';
+/** URI scheme of the notebooks' read-only pages (an agent's last reply). */
+export const NOTEBOOK_SCHEME = 'pixel-agents-notebook';
+/** Opens the chat (Copilot) with a prompt, in agent mode. */
+export const CHAT_OPEN_COMMAND = 'workbench.action.chat.open';
+export const CHAT_AGENT_MODE = 'agent';
+
+/** How often the window checks Copilot's chat transcripts for a finished reply. */
+export const COPILOT_POLL_MS = 3000;
+/** Copilot Chat's folder in a workspace's storage (its case varies by version). */
+export const COPILOT_CHAT_DIR = 'github.copilot-chat';
+export const COPILOT_TRANSCRIPTS_DIR = 'transcripts';
+/** Copilot's reply drop box under ~/.pixel-agents/whiteboard/ (temporary: emptied once read). */
+export const COPILOT_REPLIES_DIR = 'replies';
+/** A terminal's bracketed paste: the text between arrives as one paste, newlines and all. */
+export const BRACKETED_PASTE_START = '\x1b[200~';
+export const BRACKETED_PASTE_END = '\x1b[201~';
+/** How much of each agent's transcript end is searched for who wrote a file (a note, a message). */
+export const FILE_AUTHOR_TAIL_BYTES = 4 * 1024 * 1024;
+/** Agents waiting for Copilot's reply to their whiteboard note, under ~/.pixel-agents/ (survives a reload). */
+export const COPILOT_WAITERS_FILE = 'copilot-waiters.json';
+/** At most this many waiters are remembered (the oldest go first). */
+export const COPILOT_MAX_WAITERS = 20;
+/** Claude Code's command that @-mentions a file into the chat in view. */
+export const CLAUDE_ADD_TO_CHAT_COMMAND = 'claude-vscode.addToChat';
+/** Messages for chat tabs, as files @-mentioned into their input box, under ~/.pixel-agents/. */
+export const INBOX_DIR = 'inbox';
+/** A message file nobody read and deleted is removed after this long. */
+export const INBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Time for a chat tab brought forward to be in view before a file is mentioned into it. */
+export const INBOX_REVEAL_SETTLE_MS = 600;
+/** How often the outbox is checked for calls. */
+export const OUTBOX_POLL_MS = 2000;

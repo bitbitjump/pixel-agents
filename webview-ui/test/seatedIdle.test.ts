@@ -84,24 +84,49 @@ test('an idle helper between tools keeps typing', () => {
   assert.equal(getCharacterSprite(ch, sprites), sprites.typing[Direction.DOWN][0]);
 });
 
-test('a restored agent rests in its chair until the replay says it is working', () => {
-  // A reload: the snapshot lists the agent, then the replay sends only what is live.
+test('a restored idle agent gets up from its computer; work sits it back down', () => {
+  // Only work keeps an agent at its computer: a restored agent the replay
+  // doesn't call busy stands up and wanders off.
   const os = new OfficeState(layoutWithChair());
   restoreAgent(os, { id: 1, seatId: 'a' });
   const ch = os.characters.get(1)!;
   run(os, 1);
   assert.equal(ch.isActive, false);
-  assert.equal(ch.state, CharacterState.TYPE, 'still in its chair');
+  assert.notEqual(ch.state, CharacterState.TYPE, 'not at its computer');
+
+  os.setAgentActive(1, true);
+  run(os, 5);
+  assert.equal(ch.state, CharacterState.TYPE, 'back at its computer to work');
+  assert.equal(getCharacterSprite(ch, sprites), sprites.typing[ch.dir][ch.frame % 2]);
+});
+
+test('an idle agent rests on a free seat with no computer, never its own', () => {
+  const layout = layoutWithChair();
+  layout.furniture.push({ uid: 'sofa', type: 'TEST_CHAIR', col: 5, row: 3 });
+  const os = new OfficeState(layout);
+  os.addAgent(1, undefined, undefined, 'a', true);
+  const ch = os.characters.get(1)!;
+  ch.isActive = false;
+  ch.state = CharacterState.IDLE;
+  ch.wanderCount = ch.wanderLimit;
+  ch.wanderTimer = 0;
+  let sat = false;
+  for (let t = 0; t < 10 && !sat; t += 1 / 30) {
+    os.update(1 / 30);
+    sat = (ch.state as string) === CharacterState.TYPE && ch.loungeSeatId === 'sofa';
+  }
+  assert.ok(sat, 'sat down on the sofa');
+  assert.equal(ch.tileCol, 5);
+  assert.equal(ch.tileRow, 3);
   assert.equal(getCharacterSprite(ch, sprites), sprites.seated[ch.dir]);
 
-  // a replayed "waiting" (or a reconnect's reset) doesn't stand it up
-  os.setAgentActive(1, false);
-  run(os, 1);
-  assert.equal(ch.state, CharacterState.TYPE);
-
-  // a running tool in the replay puts it back to work
+  // work calls it back to its own seat
   os.setAgentActive(1, true);
-  assert.equal(getCharacterSprite(ch, sprites), sprites.typing[ch.dir][ch.frame % 2]);
+  run(os, 5);
+  assert.equal(ch.loungeSeatId ?? null, null);
+  assert.equal(ch.state, CharacterState.TYPE);
+  assert.equal(ch.tileCol, 1);
+  assert.equal(ch.tileRow, 1);
 });
 
 test('a turn that ends stands the agent up', () => {
@@ -111,4 +136,84 @@ test('a turn that ends stands the agent up', () => {
   os.setAgentActive(1, false);
   run(os, 0.1);
   assert.equal(ch.state, CharacterState.IDLE);
+});
+
+test('an agent put down beside another meets it; put down alone, it does not', () => {
+  const layout = layoutWithChair();
+  layout.furniture.push({ uid: 'b', type: 'TEST_CHAIR', col: 6, row: 4 });
+  const os = new OfficeState(layout);
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'b', true);
+  const two = os.characters.get(2)!;
+  two.isActive = false;
+
+  // Put agent 2 right beside agent 1 (sitting at col 1, row 1)
+  assert.ok(os.pickUp(2, 0, 0));
+  os.moveHeld(2 * 16 + 8, 1 * 16 + 8 - 18);
+  const met = os.drop();
+  assert.equal(met?.nextToId, 1);
+  assert.equal(two.dir, Direction.LEFT, 'turns to face the other');
+
+  // Put it down far away: no meeting
+  assert.ok(os.pickUp(2, 0, 0));
+  os.moveHeld(6 * 16 + 8, 4 * 16 + 8 - 18);
+  assert.equal(os.drop()?.nextToId, null);
+});
+
+test('an agent seated on a sofa moves to a free computer seat when it starts work', () => {
+  const pc: LoadedAssetData['catalog'][number] = {
+    id: 'TEST_DESK',
+    label: 'desk',
+    category: 'desks',
+    width: 16,
+    height: 16,
+    footprintW: 1,
+    footprintH: 1,
+    isDesk: true,
+  };
+  const monitor: LoadedAssetData['catalog'][number] = {
+    id: 'TEST_PC',
+    label: 'pc',
+    category: 'electronics',
+    width: 16,
+    height: 16,
+    footprintW: 1,
+    footprintH: 1,
+    isDesk: false,
+    canPlaceOnSurfaces: true,
+  };
+  const chair: LoadedAssetData['catalog'][number] = {
+    id: 'TEST_CHAIR',
+    label: 'chair',
+    category: 'chairs',
+    width: 16,
+    height: 16,
+    footprintW: 1,
+    footprintH: 1,
+    isDesk: false,
+  };
+  assert.ok(
+    buildDynamicCatalog({
+      catalog: [chair, pc, monitor],
+      sprites: { TEST_CHAIR: [['c']], TEST_DESK: [['d']], TEST_PC: [['p']] },
+    }),
+  );
+  const layout = layoutWithChair(); // 'a' at (1,1): no desk, a sofa of sorts
+  layout.furniture.push(
+    { uid: 'work', type: 'TEST_CHAIR', col: 5, row: 4 },
+    { uid: 'desk', type: 'TEST_DESK', col: 5, row: 3 },
+    { uid: 'pc', type: 'TEST_PC', col: 5, row: 3 },
+  );
+  const os = new OfficeState(layout);
+  assert.ok(os.seatWorkstations.has('work'), 'the chair at the desk works at the PC');
+  os.addAgent(1, undefined, undefined, 'a', true);
+  const ch = os.characters.get(1)!;
+  os.setAgentActive(1, false);
+  assert.equal(os.setAgentActive(1, true), true);
+  assert.equal(ch.seatId, 'work');
+  run(os, 5);
+  assert.equal(ch.state, CharacterState.TYPE);
+  assert.equal(ch.tileCol, 5);
+  assert.equal(ch.tileRow, 4);
+  assert.equal(os.setAgentActive(1, true), false, 'already at a computer');
 });

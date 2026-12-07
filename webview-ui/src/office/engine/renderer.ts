@@ -40,6 +40,9 @@ import {
   SELECTED_OUTLINE_ALPHA,
   SELECTION_DASH_PATTERN,
   SELECTION_HIGHLIGHT_COLOR,
+  STUCK_SWEAT_SEC,
+  SWEAT_FALL_PX,
+  SWEAT_FRAME_SEC,
   VOID_TILE_DASH_PATTERN,
   VOID_TILE_OUTLINE_COLOR,
 } from '../../constants.js';
@@ -51,6 +54,12 @@ import {
   getCarpetPaletteKey,
   hasCarpetSprites,
 } from '../sprites/carpetTiles.js';
+import {
+  HARD_HAT_SPRITE,
+  RECEIVER_SPRITE,
+  spriteTop,
+  SWEAT_SPRITE,
+} from '../sprites/errandSprites.js';
 import { getPetSprites } from '../sprites/petSpriteData.js';
 import { getCachedSprite, getOutlineSprite } from '../sprites/spriteCache.js';
 import { BUBBLE_HEART_SPRITE, getCharacterSprites } from '../sprites/spriteData.js';
@@ -64,9 +73,19 @@ import type {
   SpriteData,
   TileType as TileTypeVal,
 } from '../types.js';
-import { CharacterState, TILE_SIZE, TileType } from '../types.js';
+import { TILE_SIZE, TileType } from '../types.js';
 import { getWallInstances, hasWallSprites, wallColorToHex } from '../wallTiles.js';
-import { getCharacterSprite } from './characters.js';
+import { getCharacterSprite, isSitting } from './characters.js';
+
+/** The hard hat's rim sits this many pixels below the top of the head. */
+const HAT_SINK_PX = 2;
+/** The receiver, from the sprite's left edge and the top of the head. */
+const RECEIVER_EAR_X_PX = 2;
+const RECEIVER_EAR_Y_PX = 4;
+/** The sweat drop runs down this far in from the sprite's right edge. */
+const SWEAT_EAR_X_FROM_RIGHT_PX = 5;
+/** Hat and receiver draw just in front of their character. */
+const EXTRA_Z_SORT_OFFSET = 0.01;
 import { renderMatrixEffect } from './matrixEffect.js';
 import { getPetSpriteData } from './petEntity.js';
 import type {
@@ -396,7 +415,7 @@ export function renderScene(
     const spriteData = getCharacterSprite(ch, sprites);
     const cached = getCachedSprite(spriteData, zoom);
     // Sitting offset: shift character down when seated so they visually sit in the chair
-    const sittingOffset = ch.state === CharacterState.TYPE ? CHARACTER_SITTING_OFFSET_PX : 0;
+    const sittingOffset = isSitting(ch) ? CHARACTER_SITTING_OFFSET_PX : 0;
     // Anchor at bottom-center of character — round to integer device pixels
     const drawX = Math.round(offsetX + ch.x * zoom - cached.width / 2);
     const drawY = Math.round(offsetY + (ch.y + sittingOffset) * zoom - cached.height);
@@ -461,6 +480,30 @@ export function renderScene(
         c.restore();
       },
     });
+
+    // Worn and held over the sprite: a hard hat (touching production), the
+    // phone's receiver at the ear (first in the phone line, at the phone)
+    const top = spriteTop(spriteData);
+    const width = spriteData[0]?.length ?? 0;
+    const extras: Array<{ sprite: SpriteData; px: number; py: number }> = [];
+    if (ch.hardHat) {
+      const hatW = HARD_HAT_SPRITE[0].length;
+      extras.push({ sprite: HARD_HAT_SPRITE, px: Math.floor((width - hatW) / 2), py: top - HAT_SINK_PX });
+    }
+    if ((ch.stuckSec ?? 0) >= STUCK_SWEAT_SEC) {
+      // A drop runs down beside the head, over and over
+      const fall = Math.floor(performance.now() / 1000 / SWEAT_FRAME_SEC) % SWEAT_FALL_PX;
+      extras.push({ sprite: SWEAT_SPRITE, px: width - SWEAT_EAR_X_FROM_RIGHT_PX, py: top + 2 + fall });
+    }
+    if (ch.onPhone) {
+      extras.push({ sprite: RECEIVER_SPRITE, px: RECEIVER_EAR_X_PX, py: top + RECEIVER_EAR_Y_PX });
+    }
+    for (const { sprite, px, py } of extras) {
+      const img = getCachedSprite(sprite, zoom);
+      const x = drawX + px * zoom;
+      const y = drawY + py * zoom;
+      drawables.push({ zY: charZY + EXTRA_Z_SORT_OFFSET, draw: (c) => c.drawImage(img, x, y) });
+    }
   }
 
   // ── Pets ──────────────────────────────────────────────

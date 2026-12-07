@@ -58,6 +58,9 @@ export type AgentEvent =
     }
   | { kind: 'progress'; toolId: string; data: unknown }
   | { kind: 'permissionRequest' }
+  /** The conversation is being compacted (summarized to free context); it ends with
+   *  a sessionStart whose source is `compact`. */
+  | { kind: 'compactStart' }
   | {
       kind: 'sessionStart';
       source?: string;

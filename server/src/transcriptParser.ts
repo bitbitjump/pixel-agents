@@ -177,11 +177,19 @@ export function processTranscriptLine(
       const hasToolUse = blocks.some((b) => b.type === 'tool_use');
 
       if (hasToolUse) {
-        cancelWaitingTimer(agentId, waitingTimers);
-        agent.isWaiting = false;
-        agent.turnActive = true;
-        agent.hadToolsInTurn = true;
-        agents.broadcast({ type: 'agentStatus', id: agentId, status: 'active' });
+        // With hooks flowing, PreToolUse already marked the turn active, and
+        // the poll often reads a turn's last tool_use only AFTER its Stop hook
+        // said the turn is over: flipping it back to active then left the agent
+        // "working" (seated, sweating) until its next turn. Only the transcript
+        // speaks for the turn when hooks don't (or are ambiguous: inline teammates).
+        const hooksSpeak = agent.hookDelivered && !hasInlineTeammates(agentId, agents);
+        if (!hooksSpeak) {
+          cancelWaitingTimer(agentId, waitingTimers);
+          agent.isWaiting = false;
+          agent.turnActive = true;
+          agent.hadToolsInTurn = true;
+          agents.broadcast({ type: 'agentStatus', id: agentId, status: 'active' });
+        }
         let hasNonExemptTool = false;
         for (const block of blocks) {
           if (block.type === 'tool_use' && block.id) {

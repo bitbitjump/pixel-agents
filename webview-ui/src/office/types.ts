@@ -175,6 +175,21 @@ export interface Blinker {
   blinkShut: number;
 }
 
+/** Why an agent left its seat: its memory (a bookshelf), you (the phone), or a
+ *  compaction (a coffee). */
+export type ErrandKind = 'memory' | 'phone' | 'coffee' | 'whiteboard' | 'meeting' | 'window' | 'outbox';
+
+/** Where an errand takes an agent: the tile, which way it faces there, the
+ *  furniture it is for, and whether it sits (a sofa by the coffee) or stands. */
+export interface Errand {
+  kind: ErrandKind;
+  col: number;
+  row: number;
+  dir: Direction;
+  uid: string;
+  sit: boolean;
+}
+
 export interface Character extends Blinker {
   id: number;
   state: CharacterState;
@@ -211,6 +226,28 @@ export interface Character extends Blinker {
   isActive: boolean;
   /** Assigned seat uid, or null if no seat */
   seatId: string | null;
+  /** The seat with no computer (a sofa, a lone chair) this idle agent is
+   *  heading to or resting on, or null. Never its own work seat. */
+  loungeSeatId?: string | null;
+  /** Away from its seat on an errand (OfficeState sets it): it goes there and
+   *  stays, working or not, until the errand is over. */
+  errand?: Errand | null;
+  /** Seconds left before it may leave its errand (a quick one still shows). */
+  errandSec?: number;
+  /** The errand is over: it leaves once errandSec runs out. */
+  errandDone?: boolean;
+  /** Its turn touched a production host: it wears a hard hat. */
+  hardHat?: boolean;
+  /** It asked the user a question and waits for the answer. */
+  asking?: boolean;
+  /** Seconds left of its compaction (a coffee break), 0 when not compacting. */
+  compactingSec?: number;
+  /** First in the phone line and at the phone: it holds the receiver. */
+  onPhone?: boolean;
+  /** Seconds it has been working this turn (0 while not working). */
+  workSec?: number;
+  /** Seconds working with no tool starting or ending (not counting waits for you). */
+  stuckSec?: number;
   /** Active speech bubble type, or null if none showing */
   bubbleType: 'permission' | 'waiting' | null;
   /** Only meaningful while bubbleType === 'waiting': true when the agent went
