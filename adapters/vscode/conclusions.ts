@@ -125,15 +125,18 @@ export class Conclusions {
     }
     const topic = topicOf(name);
     await this.notebook.show(`結論：${topic}`, text);
+    const answer = await vscode.window.showInputBox({
+      title: `回覆「${topic}」`,
+      prompt: '寫下你的意見，他們會再討論一次、更新結論（留空按 Enter＝看過了不回；Esc＝晚點再說，便利貼留著）',
+      ignoreFocusOut: true,
+    });
+    // The note comes off once the user has answered (or said "read, no answer"
+    // with an empty box); closing the box with Esc leaves it for later
+    if (answer === undefined) return;
     this.seen[name] = mtime;
     writeSeen(this.seen);
     this.refresh();
-    const answer = await vscode.window.showInputBox({
-      title: `回覆「${topic}」`,
-      prompt: '寫下你的意見，他們會再討論一次、更新結論（留空＝看過了，不回）',
-      ignoreFocusOut: true,
-    });
-    const reply = answer?.trim();
+    const reply = answer.trim();
     if (!reply) return;
     const replyFile = path.join(dir(), `${topic}${CONCLUSIONS_REPLY_SUFFIX}`);
     try {
