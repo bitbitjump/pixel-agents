@@ -86,6 +86,7 @@ import { Conclusions } from './conclusions.js';
 import {
   BRACKETED_PASTE_END,
   BRACKETED_PASTE_START,
+  CLAUDE_SESSIONS_DIR,
   CONFIG_KEY_AUTO_SHOW_PANEL,
   CONFIG_KEY_AUTO_SPAWN_AGENT,
   GLOBAL_KEY_ALWAYS_SHOW_LABELS,
@@ -328,6 +329,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private agentNamed(name: string): number | undefined {
     const wanted = name.replace(/\s*\[[0-9a-f]+\]\s*$/i, '').trim().toLowerCase();
     if (!wanted) return undefined;
+    // The name ListAgents gives may not be the chat's title ("data-54"): Claude
+    // Code's own session registry says which session goes by it
+    const session = sessionNamed(wanted);
+    if (session) {
+      for (const [id, agent] of this.store.entries()) if (id > 0 && agent.sessionId === session) return id;
+    }
     for (const [id, agent] of this.store.entries()) {
       if (id > 0 && agent.title?.trim().toLowerCase() === wanted) return id;
     }
@@ -1508,4 +1515,27 @@ function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.Uri): s
   });
 
   return html;
+}
+
+/** The session that goes by a name in Claude Code's session registry
+ *  (~/.claude/sessions/<pid>.json: { sessionId, name }), case ignored. */
+function sessionNamed(wanted: string): string | undefined {
+  const dir = path.join(os.homedir(), '.claude', CLAUDE_SESSIONS_DIR);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {
+    return undefined;
+  }
+  for (const f of files) {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as { name?: unknown; sessionId?: unknown };
+      if (typeof s.name === 'string' && typeof s.sessionId === 'string' && s.name.trim().toLowerCase() === wanted) {
+        return s.sessionId;
+      }
+    } catch {
+      // a registry file mid-write: the title match below still has a go
+    }
+  }
+  return undefined;
 }

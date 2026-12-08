@@ -61,6 +61,8 @@ export const CONCLUSIONS_POLL_MS = 2_000;
 /** The user's answer to a conclusion: <topic>.reply.md beside it. */
 export const CONCLUSIONS_REPLY_SUFFIX = '.reply.md';
 export const CONCLUSIONS_SEEN_FILE = '.seen.json';
+/** Claude Code's session registry under ~/.claude: <pid>.json with each session's name. */
+export const CLAUDE_SESSIONS_DIR = 'sessions';
 /** A SendMessage tool status: "-> <recipient>" (claude.ts). */
 export const SEND_MESSAGE_STATUS = /^-> (.+)$/;
 
