@@ -10,7 +10,11 @@ import {
   CONCLUSIONS_REPLY_SUFFIX,
   CONCLUSIONS_SEEN_FILE,
 } from './constants.js';
+import { agentThatWrote } from './fileAuthor.js';
 import type { Notebook } from './notebook.js';
+
+/** Hands a message to an agent (terminal, chat tab or remote mailbox); says where it went. */
+export type SendToAgent = (id: number, text: string) => Promise<string>;
 
 /**
  * Conclusions: agents discuss among themselves (Claude Code's own SendMessage,
@@ -20,7 +24,9 @@ import type { Notebook } from './notebook.js';
  * a note on it) until the user reads it. The user may answer: the answer goes
  * to <topic>.reply.md, which the starter waits for in the background (a
  * background command's end wakes an idle Claude Code session), so it takes
- * the discussion up again by itself and rewrites the conclusion.
+ * the discussion up again by itself and rewrites the conclusion. A reload or a
+ * restart ends that wait, so when no process is waiting any more the answer
+ * goes straight to the agent that wrote the conclusion instead.
  */
 export class Conclusions {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -33,6 +39,7 @@ export class Conclusions {
   constructor(
     private readonly store: AgentStateStore,
     private readonly notebook: Notebook,
+    private readonly send: SendToAgent,
   ) {}
 
   start(): void {
@@ -128,14 +135,36 @@ export class Conclusions {
     });
     const reply = answer?.trim();
     if (!reply) return;
+    const replyFile = path.join(dir(), `${topic}${CONCLUSIONS_REPLY_SUFFIX}`);
     try {
-      fs.writeFileSync(path.join(dir(), `${topic}${CONCLUSIONS_REPLY_SUFFIX}`), `${reply}\n`);
-      void vscode.window.showInformationMessage(
-        `已回覆「${topic}」。發起討論的那個聊天室若還在等，會自己醒來接著討論；等太久已經結束的話，到那個聊天室說一句「看回覆」。`,
-      );
+      fs.writeFileSync(replyFile, `${reply}\n`);
     } catch (e) {
       void vscode.window.showErrorMessage(`回覆存不進去：${String(e)}`);
+      return;
     }
+    if (someoneWaitsFor(replyFile)) {
+      void vscode.window.showInformationMessage(`已回覆「${topic}」：發起討論的聊天室正在等，會自己醒來接著討論。`);
+      return;
+    }
+    // Nobody waits any more (the chat was restarted): hand it to the one that wrote it
+    const author = agentThatWrote(this.store, path.join(dir(), name));
+    if (author === undefined) {
+      void vscode.window.showWarningMessage(
+        `已存下回覆，但沒有聊天室在等，也找不到是誰寫了「${topic}」。到發起討論的聊天室說一句「看回覆：${topic}」。`,
+      );
+      return;
+    }
+    try {
+      fs.rmSync(replyFile, { force: true });
+    } catch {
+      /* it is only read once anyway */
+    }
+    const note = await this.send(
+      author,
+      `[會議桌筆記本] 使用者回覆了結論「${topic}」（${path.join(dir(), name)}）：\n${reply}\n\n` +
+        '照 ~/.claude/CLAUDE.md 的討論規則：帶著這個意見跟原本的對象再談，改寫同一份結論檔，再在背景等下一次回覆。',
+    );
+    void vscode.window.showInformationMessage(`發起的聊天室已經沒在等了，回覆直接交給它。${note}`);
   }
 
   private unread(): string[] {
@@ -188,4 +217,22 @@ function writeSeen(seen: Record<string, number>): void {
   } catch {
     // only the notebook's note: it shows again next time
   }
+}
+
+/** Whether a process (the starter's background wait) has this reply file on its command line. */
+function someoneWaitsFor(replyFile: string): boolean {
+  const base = path.basename(replyFile);
+  let pids: string[];
+  try {
+    pids = fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p));
+  } catch {
+    return true; // no /proc (not Linux): leave it to the wait, as before
+  }
+  return pids.some((pid) => {
+    try {
+      return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(base);
+    } catch {
+      return false;
+    }
+  });
 }

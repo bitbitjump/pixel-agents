@@ -252,7 +252,11 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.copilotWindow.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
     this.outbox.start();
-    this.conclusions = new Conclusions(this.store, this.notebook);
+    this.conclusions = new Conclusions(this.store, this.notebook, async (id, text) => {
+      const how = await this.deliver(id, text);
+      const agent = this.store.get(id);
+      return this.deliveryNote(agent?.title ?? `Agent ${id}`, how, agent?.remoteHost);
+    });
     this.conclusions.start();
     this.store.on('broadcast', this.onSendMessage);
 
