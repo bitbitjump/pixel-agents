@@ -19,7 +19,7 @@ const FROM_LINE = /^\s*(?:從|from)\s*[:：]\s*(.+)$/i;
 
 /** sent: typed into its terminal; input: @-mentioned into its chat tab;
  *  clipboard: only copied; mailed: waiting for a remote agent to fetch it. */
-export type Delivery = 'sent' | 'input' | 'clipboard' | 'mailed';
+export type Delivery = 'sent' | 'relayed' | 'input' | 'clipboard' | 'mailed';
 
 /** How an agent at the table answers: a letter of its own (the user passes it on). */
 export function replyHow(topic: string, to: string): string {

@@ -86,7 +86,6 @@ import { Conclusions } from './conclusions.js';
 import {
   BRACKETED_PASTE_END,
   BRACKETED_PASTE_START,
-  CLAUDE_SESSIONS_DIR,
   CONFIG_KEY_AUTO_SHOW_PANEL,
   CONFIG_KEY_AUTO_SPAWN_AGENT,
   GLOBAL_KEY_ALWAYS_SHOW_LABELS,
@@ -107,6 +106,7 @@ import { MemoryShelf } from './memoryShelf.js';
 import { Notebook } from './notebook.js';
 import { type Delivery, Outbox, replyHow } from './outbox.js';
 import { RemoteOffice } from './remoteOffice.js';
+import { liveSessionName, relayToSession, sessionNamed } from './sessionRelay.js';
 import { VscodeTerminalAdapter } from './vscodeTerminalAdapter.js';
 import { Whiteboard } from './whiteboard.js';
 
@@ -287,6 +287,23 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (!from || !to || fromId === toId) return;
     const fromName = from.title ?? `Agent ${fromId}`;
     const toName = to.title ?? `Agent ${toId}`;
+    const DISCUSS = '討論到有結論';
+    const PASS_ON = '只傳一句話';
+    const mode = await vscode.window.showQuickPick(
+      [
+        {
+          label: DISCUSS,
+          description: `「${fromName}」去找「${toName}」自己談，談完把結論放在會議桌的筆記本`,
+        },
+        { label: PASS_ON, description: `「${toName}」收到一句交代，附上「${fromName}」的對話紀錄` },
+      ],
+      { title: `「${fromName}」→「${toName}」`, ignoreFocusOut: true },
+    );
+    if (!mode) return;
+    if (mode.label === DISCUSS) {
+      await this.startDiscussion(fromId, [toId]);
+      return;
+    }
     const ask = await vscode.window.showInputBox({
       title: `「${fromName}」→「${toName}」`,
       prompt: `要「${fromName}」跟「${toName}」說什麼？`,
@@ -307,6 +324,51 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     void vscode.window.showInformationMessage(this.deliveryNote(toName, how, to.remoteHost));
   }
 
+  /**
+   * The user starts a discussion from the office: the first agent is asked to
+   * talk it over with the others itself (SendMessage, by the rules in
+   * ~/.claude/CLAUDE.md) and leave the conclusion on the meeting table.
+   */
+  private async startDiscussion(hostId: number, otherIds: number[]): Promise<void> {
+    const host = this.store.get(hostId);
+    const others = otherIds
+      .filter((id) => id !== hostId)
+      .map((id) => ({ id, agent: this.store.get(id) }))
+      .filter((o): o is { id: number; agent: NonNullable<typeof o.agent> } => !!o.agent);
+    if (!host || others.length === 0) return;
+    const hostName = host.title ?? `Agent ${hostId}`;
+    // The name SendMessage takes: the session's name, which may not be its title
+    const address = (o: { id: number; agent: { title?: string; sessionId?: string } }) =>
+      (o.agent.sessionId && liveSessionName(o.agent.sessionId)) || o.agent.title || `Agent ${o.id}`;
+    const names = others.map(address);
+    const topic = (
+      await vscode.window.showInputBox({
+        title: `討論：「${hostName}」和${names.map((n) => `「${n}」`).join('、')}`,
+        prompt: '要他們討論什麼？（他們會自己談到有結論，結論放在會議桌的筆記本）',
+        placeHolder: '例如：新 UI 的欄位要不要跟舊版一樣',
+        ignoreFocusOut: true,
+      })
+    )
+      ?.replace(/\s+/g, ' ')
+      .trim();
+    if (!topic) return;
+    const remote = host.remoteHost || others.some((o) => o.agent.remoteHost);
+    const text =
+      `[辦公室] 使用者請你跟${names.map((n) => `「${n}」`).join('、')}討論：${topic}\n` +
+      '照 ~/.claude/CLAUDE.md「跟其他聊天室討論」的做法：用 ListAgents 確認對方、用 SendMessage 直接來回，' +
+      '談出結論就寫 ~/.pixel-agents/conclusions/<主題>.md，告訴對方「已結案」，再在背景等使用者回覆。' +
+      (remote
+        ? '有人在別台電腦上：ListAgents 列不到的話，請使用者在兩邊的聊天室都打 /remote-control。'
+        : '');
+    const how = await this.deliver(hostId, text);
+    this.store.broadcast({
+      type: 'agentsTalk',
+      ids: [hostId, ...others.map((o) => o.id)],
+      waitFor: [hostId, ...others.map((o) => o.id)],
+    });
+    void vscode.window.showInformationMessage(this.deliveryNote(hostName, how, host.remoteHost));
+  }
+
   /** Get a message to an agent: typed into its terminal and sent; into its chat
    *  tab's input box (and the clipboard); or, failing both, the clipboard only. */
   /** Messages @-mentioned into chat tabs, removed once their agent has dealt
@@ -320,7 +382,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   /** An agent messaging another session in the office (Claude Code's own
    *  SendMessage): they talk at the meeting table, both of them part of it. */
   private readonly onSendMessage = (msg: Record<string, unknown>): void => {
-    if (msg.type !== 'agentToolStart' || typeof msg.status !== 'string' || typeof msg.id !== 'number') return;
+    if (
+      msg.type !== 'agentToolStart' ||
+      typeof msg.status !== 'string' ||
+      typeof msg.id !== 'number'
+    )
+      return;
     const to = SEND_MESSAGE_STATUS.exec(msg.status)?.[1];
     if (!to) return;
     const toId = this.agentNamed(to);
@@ -331,13 +398,17 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   /** The agent a session name means: its chat's title (ListAgents' names are
    *  the titles, maybe with " [id]" after), else the start of its session id. */
   private agentNamed(name: string): number | undefined {
-    const wanted = name.replace(/\s*\[[0-9a-f]+\]\s*$/i, '').trim().toLowerCase();
+    const wanted = name
+      .replace(/\s*\[[0-9a-f]+\]\s*$/i, '')
+      .trim()
+      .toLowerCase();
     if (!wanted) return undefined;
     // The name ListAgents gives may not be the chat's title ("data-54"): Claude
     // Code's own session registry says which session goes by it
     const session = sessionNamed(wanted);
     if (session) {
-      for (const [id, agent] of this.store.entries()) if (id > 0 && agent.sessionId === session) return id;
+      for (const [id, agent] of this.store.entries())
+        if (id > 0 && agent.sessionId === session) return id;
     }
     for (const [id, agent] of this.store.entries()) {
       if (id > 0 && agent.title?.trim().toLowerCase() === wanted) return id;
@@ -352,7 +423,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
   private inboxFiles: Array<{ file: string; id: number; endsLeft: number }> = [];
   private readonly onInboxStatus = (msg: Record<string, unknown>): void => {
-    if (msg.type !== 'agentStatus' || msg.status !== 'waiting' || this.inboxFiles.length === 0) return;
+    if (msg.type !== 'agentStatus' || msg.status !== 'waiting' || this.inboxFiles.length === 0)
+      return;
     this.inboxFiles = this.inboxFiles.filter((m) => {
       if (m.id !== msg.id || --m.endsLeft > 0) return true;
       fs.rmSync(m.file, { force: true });
@@ -371,10 +443,21 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       agent.terminalRef.show();
       // Several lines go in as one paste (bracketed paste), or each newline
       // would send what came before it as a message of its own
-      const body = text.includes('\n') ? `${BRACKETED_PASTE_START}${text}${BRACKETED_PASTE_END}` : text;
+      const body = text.includes('\n')
+        ? `${BRACKETED_PASTE_START}${text}${BRACKETED_PASTE_END}`
+        : text;
       agent.terminalRef.sendText(body, false);
       agent.terminalRef.sendText('\r', false);
       return 'sent';
+    }
+    // A chat tab: messaged like one session messages another, so it wakes and reads it
+    const session = agent.sessionId ? liveSessionName(agent.sessionId) : undefined;
+    if (session) {
+      const relayed = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: `傳話給「${agent.title ?? session}」…` },
+        () => relayToSession(session, text),
+      );
+      if (relayed) return 'relayed';
     }
     await vscode.env.clipboard.writeText(text);
     const file = agent.sessionId
@@ -386,7 +469,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       void vscode.window.showWarningMessage(
         `畫面上還開著其他聊天室（${file.others.map((o) => `「${o}」`).join('、')}），` +
           `Claude Code 會把 @ 訊息一起塞進去，所以給「${name}」的這則沒放進輸入框，只複製到剪貼簿。` +
-          '把其他聊天室切走或關掉再試，或直接到「' + name + '」貼上送出。',
+          '把其他聊天室切走或關掉再試，或直接到「' +
+          name +
+          '」貼上送出。',
       );
       return 'clipboard';
     }
@@ -397,13 +482,14 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
   private deliveryNote(name: string, how: Delivery, host?: string): string {
     if (how === 'sent') return `已傳給「${name}」。`;
+    if (how === 'relayed') return `已傳給「${name}」（像聊天室之間傳話一樣，它會自己讀到）。`;
     if (how === 'mailed') {
       return `已放進「${name}」（在 ${host ?? '另一台電腦'} 上）的信箱：它做完手上這輪會自動讀到；閒著的話到那台的聊天室隨便說一句（例如「看信」）。`;
     }
-    if (how === 'input') return `已放進「${name}」聊天室的輸入框（一個 @ 訊息檔），到那裡按 Enter 送出。`;
+    if (how === 'input')
+      return `已放進「${name}」聊天室的輸入框（一個 @ 訊息檔），到那裡按 Enter 送出。`;
     return `訊息已複製到剪貼簿，請到「${name}」的聊天室${host ? `（在 ${host} 上）` : ''}貼上送出。`;
   }
-
 
   /** Agents gathered at the meeting table: one message, to every one of them,
    *  each told who else is at the table and where their transcripts are. */
@@ -412,8 +498,33 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       .map((id) => ({ id, agent: this.store.get(id) }))
       .filter((a): a is { id: number; agent: NonNullable<typeof a.agent> } => !!a.agent);
     if (agents.length === 0) return;
-    const nameOf = (a: { id: number; agent: { title?: string } }) => a.agent.title ?? `Agent ${a.id}`;
+    const nameOf = (a: { id: number; agent: { title?: string } }) =>
+      a.agent.title ?? `Agent ${a.id}`;
     const names = agents.map(nameOf);
+    if (agents.length >= 2) {
+      // Talk it over to a conclusion (one of them leads), or just say something to all
+      const SAY = '對大家說一句話';
+      const picks = [
+        ...agents.map((a) => ({
+          label: `由「${nameOf(a)}」主持討論`,
+          description: '自己談到有結論，結論放在筆記本',
+          id: a.id,
+        })),
+        { label: SAY, description: '每位都收到同一則交代', id: -1 },
+      ];
+      const pick = await vscode.window.showQuickPick(picks, {
+        title: `會議桌：${names.join('、')}`,
+        ignoreFocusOut: true,
+      });
+      if (!pick) return;
+      if (pick.id !== -1) {
+        await this.startDiscussion(
+          pick.id,
+          agents.map((a) => a.id),
+        );
+        return;
+      }
+    }
     const ask = await vscode.window.showInputBox({
       title: `會議桌：${names.join('、')}`,
       prompt: `要跟會議桌上的 ${agents.length} 位說什麼？`,
@@ -433,10 +544,18 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         );
       const text =
         `[會議桌] 使用者對大家說：${request}。` +
-        (others.length ? `同桌的還有：${others.join('；')}。需要時可以讀他們的對話紀錄（JSONL，從最後往前讀）。` : '') +
+        (others.length
+          ? `同桌的還有：${others.join('；')}。需要時可以讀他們的對話紀錄（JSONL，從最後往前讀）。`
+          : '') +
         // Someone at the table is on another machine: they talk by letter
         (agents.some((o) => o.id !== a.id && (o.agent.remoteHost || a.agent.remoteHost))
-          ? `\n\n${replyHow('會議', agents.filter((o) => o.id !== a.id).map(nameOf).join('、'))}`
+          ? `\n\n${replyHow(
+              '會議',
+              agents
+                .filter((o) => o.id !== a.id)
+                .map(nameOf)
+                .join('、'),
+            )}`
           : '');
       const how = await this.deliver(a.id, text);
       if (how !== 'sent') notes.push(this.deliveryNote(nameOf(a), how, a.agent.remoteHost));
@@ -471,7 +590,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       `要中止「${name}」目前的工作嗎？`,
       {
         modal: true,
-        detail: '會對它的終端機送出 Esc，和在終端機按 Esc 一樣：停下手上的動作，對話保留，之後可以叫它繼續。',
+        detail:
+          '會對它的終端機送出 Esc，和在終端機按 Esc 一樣：停下手上的動作，對話保留，之後可以叫它繼續。',
       },
       stop,
     );
@@ -1519,27 +1639,4 @@ function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.Uri): s
   });
 
   return html;
-}
-
-/** The session that goes by a name in Claude Code's session registry
- *  (~/.claude/sessions/<pid>.json: { sessionId, name }), case ignored. */
-function sessionNamed(wanted: string): string | undefined {
-  const dir = path.join(os.homedir(), '.claude', CLAUDE_SESSIONS_DIR);
-  let files: string[] = [];
-  try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
-  } catch {
-    return undefined;
-  }
-  for (const f of files) {
-    try {
-      const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as { name?: unknown; sessionId?: unknown };
-      if (typeof s.name === 'string' && typeof s.sessionId === 'string' && s.name.trim().toLowerCase() === wanted) {
-        return s.sessionId;
-      }
-    } catch {
-      // a registry file mid-write: the title match below still has a go
-    }
-  }
-  return undefined;
 }

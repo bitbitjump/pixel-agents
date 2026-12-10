@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 
 import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import {
+  CONCLUSIONS_ARCHIVE_DIR,
   CONCLUSIONS_DIR,
   CONCLUSIONS_POLL_MS,
   CONCLUSIONS_REPLY_SUFFIX,
@@ -82,34 +83,97 @@ export class Conclusions {
     const everyone = [...this.store.keys()].filter((id) => id > 0);
     this.store.broadcast({ type: 'meetingEnded', ids: everyone });
     const topic = topicOf(name);
-    void vscode.window.showInformationMessage(`討論有結論了：${topic}`, '查看').then((pick) => {
-      if (pick) void this.review(name);
-    });
+    const todo = needsUser(read(path.join(dir(), name)));
+    const ask = todo.length
+      ? `　要你處理 ${todo.length} 件：${todo[0]}${todo.length > 1 ? '…' : ''}`
+      : '';
+    void vscode.window
+      .showInformationMessage(`討論有結論了：${topic}${ask}`, '查看')
+      .then((pick) => {
+        if (pick) void this.review(name);
+      });
   }
 
-  /** The meeting table's notebook was clicked: the conclusions, unread first. */
+  /** The meeting table's notebook was clicked: the conclusions, unread first,
+   *  each with what it asks of the user; done ones can be put away (archived). */
   async open(): Promise<void> {
     const files = list().sort((a, b) => b.mtime - a.mtime);
-    if (files.length === 0) {
+    const archived = list(archiveDir());
+    if (files.length === 0 && archived.length === 0) {
       void vscode.window.showInformationMessage('還沒有討論出結論。');
       return;
     }
     const unread = new Set(this.unread());
-    const ordered = [...files.filter((f) => unread.has(f.name)), ...files.filter((f) => !unread.has(f.name))];
-    const pick =
-      ordered.length === 1
-        ? ordered[0]
-        : (
-            await vscode.window.showQuickPick(
-              ordered.map((f) => ({
-                label: `${unread.has(f.name) ? '● ' : ''}${topicOf(f.name)}`,
-                description: new Date(f.mtime).toLocaleString(),
-                f,
-              })),
-              { placeHolder: '要看哪一份結論？（● 還沒看過）' },
-            )
-          )?.f;
-    if (pick) await this.review(pick.name);
+    const ordered = [
+      ...files.filter((f) => unread.has(f.name)),
+      ...files.filter((f) => !unread.has(f.name)),
+    ];
+    type Item = vscode.QuickPickItem & { name?: string };
+    const archiveButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('archive'),
+      tooltip: '歸檔（收起來，不再放在桌上）',
+    };
+    const items: Item[] = ordered.map((f) => {
+      const todo = needsUser(read(path.join(dir(), f.name)));
+      return {
+        label: `${unread.has(f.name) ? '● ' : ''}${topicOf(f.name)}`,
+        description: new Date(f.mtime).toLocaleString(),
+        detail: todo.length ? `要你處理：${todo.join('；')}` : undefined,
+        buttons: [archiveButton],
+        name: f.name,
+      };
+    });
+    if (archived.length)
+      items.push({ label: `$(archive) 已歸檔的結論（${archived.length}）`, alwaysShow: true });
+    const qp = vscode.window.createQuickPick<Item>();
+    qp.items = items;
+    qp.placeholder = '要看哪一份結論？（● 還沒看過；右邊的按鈕＝歸檔）';
+    qp.matchOnDetail = true;
+    const picked = await new Promise<Item | undefined>((resolve) => {
+      qp.onDidTriggerItemButton((e) => {
+        if (!e.item.name) return;
+        archive(e.item.name);
+        qp.items = qp.items.filter((i) => i !== e.item);
+        this.refresh();
+      });
+      qp.onDidAccept(() => {
+        resolve(qp.selectedItems[0]);
+        qp.hide();
+      });
+      qp.onDidHide(() => resolve(undefined));
+      qp.show();
+    });
+    qp.dispose();
+    if (!picked) return;
+    if (picked.name) await this.review(picked.name);
+    else await this.openArchive();
+  }
+
+  /** Archived conclusions: read one, or put it back on the table. */
+  private async openArchive(): Promise<void> {
+    const files = list(archiveDir()).sort((a, b) => b.mtime - a.mtime);
+    const pick = await vscode.window.showQuickPick(
+      files.map((f) => ({
+        label: topicOf(f.name),
+        description: new Date(f.mtime).toLocaleString(),
+        name: f.name,
+      })),
+      { placeHolder: '已歸檔的結論' },
+    );
+    if (!pick) return;
+    const file = path.join(archiveDir(), pick.name);
+    await this.notebook.show(`結論（已歸檔）：${pick.label}`, read(file));
+    const BACK = '放回桌上';
+    if ((await vscode.window.showInformationMessage(`「${pick.label}」已歸檔。`, BACK)) !== BACK)
+      return;
+    try {
+      fs.renameSync(file, path.join(dir(), pick.name));
+      this.seen[pick.name] = fs.statSync(path.join(dir(), pick.name)).mtimeMs;
+      writeSeen(this.seen);
+      this.known.set(pick.name, this.seen[pick.name]); // back, not new: no notice
+    } catch (e) {
+      void vscode.window.showErrorMessage(`放不回去：${String(e)}`);
+    }
   }
 
   /** Show one conclusion; the user may answer it, which sends them back to it. */
@@ -127,7 +191,8 @@ export class Conclusions {
     await this.notebook.show(`結論：${topic}`, text);
     const answer = await vscode.window.showInputBox({
       title: `回覆「${topic}」`,
-      prompt: '寫下你的意見，他們會再討論一次、更新結論（留空按 Enter＝看過了不回；Esc＝晚點再說，便利貼留著）',
+      prompt:
+        '寫下你的意見，他們會再討論一次、更新結論（留空按 Enter＝看過了不回；Esc＝晚點再說，便利貼留著）',
       ignoreFocusOut: true,
     });
     // The note comes off once the user has answered (or said "read, no answer"
@@ -146,7 +211,9 @@ export class Conclusions {
       return;
     }
     if (someoneWaitsFor(replyFile)) {
-      void vscode.window.showInformationMessage(`已回覆「${topic}」：發起討論的聊天室正在等，會自己醒來接著討論。`);
+      void vscode.window.showInformationMessage(
+        `已回覆「${topic}」：發起討論的聊天室正在等，會自己醒來接著討論。`,
+      );
       return;
     }
     // Nobody waits any more (the chat was restarted): hand it to the one that wrote it
@@ -186,14 +253,17 @@ function topicOf(name: string): string {
 }
 
 /** The conclusions (not the user's replies, not hidden files), with their mtimes. */
-function list(): Array<{ name: string; mtime: number }> {
+function list(where = dir()): Array<{ name: string; mtime: number }> {
   try {
     return fs
-      .readdirSync(dir())
-      .filter((f) => f.endsWith('.md') && !f.endsWith(CONCLUSIONS_REPLY_SUFFIX) && !f.startsWith('.'))
+      .readdirSync(where)
+      .filter(
+        (f) => f.endsWith('.md') && !f.endsWith(CONCLUSIONS_REPLY_SUFFIX) && !f.startsWith('.'),
+      )
       .map((name) => {
         try {
-          return { name, mtime: fs.statSync(path.join(dir(), name)).mtimeMs };
+          const st = fs.statSync(path.join(where, name));
+          return st.isFile() ? { name, mtime: st.mtimeMs } : null;
         } catch {
           return null;
         }
@@ -206,8 +276,12 @@ function list(): Array<{ name: string; mtime: number }> {
 
 function readSeen(): Record<string, number> {
   try {
-    const seen: unknown = JSON.parse(fs.readFileSync(path.join(dir(), CONCLUSIONS_SEEN_FILE), 'utf8'));
-    return seen && typeof seen === 'object' && !Array.isArray(seen) ? (seen as Record<string, number>) : {};
+    const seen: unknown = JSON.parse(
+      fs.readFileSync(path.join(dir(), CONCLUSIONS_SEEN_FILE), 'utf8'),
+    );
+    return seen && typeof seen === 'object' && !Array.isArray(seen)
+      ? (seen as Record<string, number>)
+      : {};
   } catch {
     return {};
   }
@@ -238,4 +312,42 @@ function someoneWaitsFor(replyFile: string): boolean {
       return false;
     }
   });
+}
+
+function archiveDir(): string {
+  return path.join(dir(), CONCLUSIONS_ARCHIVE_DIR);
+}
+
+/** Put a conclusion away: out of the notebook, kept in conclusions/archive/. */
+function archive(name: string): void {
+  try {
+    fs.mkdirSync(archiveDir(), { recursive: true });
+    fs.renameSync(path.join(dir(), name), path.join(archiveDir(), name));
+    fs.rmSync(path.join(dir(), `${topicOf(name)}${CONCLUSIONS_REPLY_SUFFIX}`), { force: true });
+  } catch (e) {
+    void vscode.window.showErrorMessage(`歸檔失敗：${String(e)}`);
+  }
+}
+
+function read(file: string): string {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** What a conclusion asks of the user: the bullets under its "需要使用者…" heading. */
+export function needsUser(text: string): string[] {
+  const out: string[] = [];
+  let inside = false;
+  for (const line of text.split('\n')) {
+    if (/^#{1,6}\s/.test(line)) {
+      inside = /需要使用者/.test(line);
+      continue;
+    }
+    const item = inside ? /^\s*[-*]\s+(.+)$/.exec(line)?.[1]?.trim() : undefined;
+    if (item && !/^(沒有|無|none)[。.]?$/i.test(item)) out.push(item);
+  }
+  return out;
 }

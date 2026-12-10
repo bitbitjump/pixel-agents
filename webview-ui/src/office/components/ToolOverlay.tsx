@@ -201,7 +201,9 @@ export function ToolOverlay({
 
         // Only show the label for hovered or selected agents (unless
         // always-show is on) — the bubble renders regardless.
-        if (!alwaysShowOverlay && !isSelected && !isHovered) {
+        // What it just said to another session shows like a label, hovered or not
+        const saying = isSub ? null : ch.saying;
+        if (!alwaysShowOverlay && !isSelected && !isHovered && !saying) {
           return bubbleNode && <Fragment key={id}>{bubbleNode}</Fragment>;
         }
 
@@ -224,7 +226,7 @@ export function ToolOverlay({
         // its own so the sub's isn't covered.
         const isDone = ch.bubbleType === 'waiting' && !ch.waitingAwaitingInput;
         const givesWay = (isSub && !isSelected && !isHovered) || id === hoveredSubParentId;
-        if ((isDone && !isSelected && !isHovered) || givesWay) {
+        if (((isDone && !isSelected && !isHovered) || givesWay) && !saying) {
           return (
             <Fragment key={id}>
               {bubbleNode}
@@ -242,7 +244,9 @@ export function ToolOverlay({
         const hasWaitingBubble = ch.bubbleType === 'waiting';
         const subHasPermission = isSub && ch.bubbleType === 'permission';
         let activityText: string;
-        if (hasWaitingBubble && ch.waitingAwaitingInput) {
+        if (saying) {
+          activityText = saying;
+        } else if (hasWaitingBubble && ch.waitingAwaitingInput) {
           // Idle, waiting on the user -> dedicated label. A finished turn (Stop)
           // shows only the checkmark and falls through to the normal idle text.
           activityText = WAITING_INPUT_ACTIVITY_TEXT;
@@ -307,7 +311,7 @@ export function ToolOverlay({
                 left: screenX,
                 top: labelBottom,
                 pointerEvents: isSelected ? 'auto' : 'none',
-                opacity: alwaysShowOverlay && !isSelected && !isHovered ? 0.75 : 1,
+                opacity: alwaysShowOverlay && !isSelected && !isHovered && !saying ? 0.75 : 1,
                 zIndex: isSelected ? OVERLAY_LABEL_SELECTED_Z_INDEX : OVERLAY_LABEL_Z_INDEX,
               }}
               data-testid="agent-overlay"
@@ -334,7 +338,7 @@ export function ToolOverlay({
                     </span>
                   )}
                   <span
-                    className="overflow-hidden text-ellipsis block leading-none"
+                    className={`overflow-hidden text-ellipsis block leading-none ${saying ? 'whitespace-normal' : ''}`}
                     style={{
                       fontSize: isSub ? '20px' : '22px',
                       fontStyle: isSub ? 'italic' : undefined,

@@ -6,7 +6,7 @@ import { handleCastMessage } from '../characters/castMessages.js';
 import { castStore } from '../characters/castStore.js';
 import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
-import { ASK_USER_STATUS, ASK_USER_TOOL } from '../constants.js';
+import { ASK_USER_STATUS, ASK_USER_TOOL, SEND_MESSAGE_SAID } from '../constants.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
 import { clearAgentTitle, setAgentTitle } from '../office/agentTitles.js';
 import { clearAgentContextUsed, setAgentContextUsed } from '../office/contextGauge.js';
@@ -566,6 +566,8 @@ export function useExtensionMessages(
         os.setAgentTool(id, toolName);
         // A background spawn runs on after the turn: it doesn't put its lead to work
         if (!msg.runInBackground && os.setAgentActive(id, true)) saveAgentSeats(os);
+        const said = SEND_MESSAGE_SAID.exec(status);
+        if (said) os.say(id, `→ ${said[1]}：${said[2]}`);
         if (isMemoryStatus(status)) {
           (memoryToolIdsRef.current[id] ??= new Set()).add(toolId);
           os.startMemory(id);

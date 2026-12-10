@@ -70,6 +70,10 @@ export const SELECTION_BUTTON_SHADOW_PX = 2;
 /** Space between the buttons, and between them and the item below. */
 export const SELECTION_BUTTON_GAP_PX = 4;
 export const BUBBLE_FADE_DURATION_SEC = 0.5;
+/** A SendMessage status with what was said: "-> <recipient>: <first line>" (the Claude provider). */
+export const SEND_MESSAGE_SAID = /^-> (.+?): (.+)$/;
+/** How long what an agent said to another session stays over its head. */
+export const SAYING_SEC = 12;
 export const BUBBLE_SITTING_OFFSET_PX = 10;
 export const BUBBLE_VERTICAL_OFFSET_PX = 24;
 export const FALLBACK_FLOOR_COLOR = '#808080';

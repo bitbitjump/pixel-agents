@@ -17,6 +17,7 @@ import {
   DEFAULT_PROD_HOSTS,
   PROD_HOSTS_CACHE_MS,
   PROD_HOSTS_FILE,
+  SEND_MESSAGE_PREVIEW_CHARS,
   TASK_DESCRIPTION_DISPLAY_MAX_LENGTH,
 } from '../../../constants.js';
 import {
@@ -144,7 +145,11 @@ function plainToolStatus(toolName: string, input?: unknown): string {
     case 'SendMessage': {
       // `to` today; `recipient` in older Claude Code
       const recipient = typeof inp.to === 'string' ? inp.to : typeof inp.recipient === 'string' ? inp.recipient : '';
-      return recipient ? `-> ${recipient}` : 'Sending message';
+      if (!recipient) return 'Sending message';
+      // The message's first line after it: the office shows what was said
+      const line = typeof inp.message === 'string' ? inp.message.trim().split('\n')[0].trim() : '';
+      const said = line.length > SEND_MESSAGE_PREVIEW_CHARS ? `${line.slice(0, SEND_MESSAGE_PREVIEW_CHARS)}…` : line;
+      return said ? `-> ${recipient}: ${said}` : `-> ${recipient}`;
     }
     default:
       return `Using ${toolName}`;

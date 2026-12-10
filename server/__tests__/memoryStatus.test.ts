@@ -55,7 +55,9 @@ describe('production marks and compaction', () => {
   });
 
   it('names the session a SendMessage goes to (the office walks them to the table)', () => {
-    expect(formatToolStatus('SendMessage', { to: 'data-fc', message: 'hi' })).toBe('-> data-fc');
+    expect(formatToolStatus('SendMessage', { to: 'data-fc', message: 'hi\nmore' })).toBe('-> data-fc: hi');
+    expect(formatToolStatus('SendMessage', { to: 'x', message: 'a'.repeat(80) })).toBe(`-> x: ${'a'.repeat(60)}…`);
+    expect(formatToolStatus('SendMessage', { to: 'data-fc' })).toBe('-> data-fc');
     expect(formatToolStatus('SendMessage', { recipient: 'old' })).toBe('-> old');
   });
 

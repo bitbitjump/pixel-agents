@@ -238,6 +238,10 @@ export interface Character extends Blinker {
   errandDone?: boolean;
   /** Its turn touched a production host: it wears a hard hat. */
   hardHat?: boolean;
+  /** What it last said to another session (SendMessage), shown over its head
+   *  until `sayingSec` runs out, label or no label. */
+  saying?: string | null;
+  sayingSec?: number;
   /** It asked the user a question and waits for the answer. */
   asking?: boolean;
   /** Seconds left of its compaction (a coffee break), 0 when not compacting. */

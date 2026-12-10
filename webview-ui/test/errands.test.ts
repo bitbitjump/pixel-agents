@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { beforeAll, test } from 'vitest';
 
-import { COFFEE_MIN_SEC, ERRAND_COLORS } from '../src/constants.js';
+import { COFFEE_MIN_SEC, ERRAND_COLORS, SAYING_SEC, SEND_MESSAGE_SAID } from '../src/constants.js';
 import { getCharacterSprite, isSitting } from '../src/office/engine/characters.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
@@ -489,4 +489,16 @@ test('a notebook (tech) on the meeting table leaves it the meeting table', () =>
     ],
   });
   assert.equal(os.meetingTable()?.uid, 'meet');
+});
+
+test('what an agent says to another session shows over its head a while', () => {
+  const said = SEND_MESSAGE_SAID.exec('-> dataMaster UI 介面: 欄位要一樣嗎');
+  assert.deepEqual(said?.slice(1), ['dataMaster UI 介面', '欄位要一樣嗎']);
+  assert.equal(SEND_MESSAGE_SAID.exec('-> data-54'), null);
+  const os = office();
+  os.say(1, '→ data-54：欄位要一樣嗎');
+  run(os, SAYING_SEC / 2);
+  assert.equal(os.characters.get(1)?.saying, '→ data-54：欄位要一樣嗎');
+  run(os, SAYING_SEC);
+  assert.equal(os.characters.get(1)?.saying, null);
 });

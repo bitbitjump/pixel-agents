@@ -61,10 +61,19 @@ export const CONCLUSIONS_POLL_MS = 2_000;
 /** The user's answer to a conclusion: <topic>.reply.md beside it. */
 export const CONCLUSIONS_REPLY_SUFFIX = '.reply.md';
 export const CONCLUSIONS_SEEN_FILE = '.seen.json';
+/** Conclusions the user put away, inside the conclusions folder. */
+export const CONCLUSIONS_ARCHIVE_DIR = 'archive';
 /** Claude Code's session registry under ~/.claude: <pid>.json with each session's name. */
 export const CLAUDE_SESSIONS_DIR = 'sessions';
-/** A SendMessage tool status: "-> <recipient>" (claude.ts). */
-export const SEND_MESSAGE_STATUS = /^-> (.+)$/;
+/** Claude Code's own extension (its CLI ships inside it). */
+export const CLAUDE_CODE_EXTENSION_ID = 'anthropic.claude-code';
+/** Messages to chat tabs go out through a short headless session run here, under ~/.pixel-agents/. */
+export const RELAY_DIR = 'relay';
+/** It only passes a message on: the smallest model does. */
+export const RELAY_MODEL = 'haiku';
+export const RELAY_TIMEOUT_MS = 90_000;
+/** A SendMessage tool status: "-> <recipient>" or "-> <recipient>: <first line>" (claude.ts). */
+export const SEND_MESSAGE_STATUS = /^-> (.+?)(?:: (.*))?$/;
 
 // ── Remote office (agents from the user's other machines) ──
 export const REMOTE_OFFICE_CONFIG_FILE = 'remote-office.json';

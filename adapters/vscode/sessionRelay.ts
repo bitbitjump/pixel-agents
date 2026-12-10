@@ -1,0 +1,119 @@
+import { execFile } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import * as vscode from 'vscode';
+
+import {
+  CLAUDE_CODE_EXTENSION_ID,
+  CLAUDE_SESSIONS_DIR,
+  PIXEL_AGENTS_DIR,
+  RELAY_DIR,
+  RELAY_MODEL,
+  RELAY_TIMEOUT_MS,
+} from './constants.js';
+
+/**
+ * Claude Code's sessions on this machine (~/.claude/sessions/<pid>.json) and a
+ * way to message one the way sessions message each other (SendMessage). An
+ * idle chat tab wakes up and reads it, no Enter needed: the extension itself
+ * cannot send into a chat tab, but a short headless Claude Code session can,
+ * so one is started for each message (a small model; it only relays).
+ */
+
+interface SessionEntry {
+  pid?: unknown;
+  sessionId?: unknown;
+  name?: unknown;
+}
+
+function sessions(): Array<{ pid: number; sessionId: string; name: string }> {
+  const dir = path.join(os.homedir(), '.claude', CLAUDE_SESSIONS_DIR);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  const out: Array<{ pid: number; sessionId: string; name: string }> = [];
+  for (const f of files) {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as SessionEntry;
+      if (typeof s.sessionId !== 'string' || typeof s.name !== 'string') continue;
+      out.push({
+        pid: typeof s.pid === 'number' ? s.pid : Number.parseInt(f, 10),
+        sessionId: s.sessionId,
+        name: s.name,
+      });
+    } catch {
+      // a registry file mid-write
+    }
+  }
+  return out;
+}
+
+function alive(pid: number): boolean {
+  if (!Number.isFinite(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** The session that goes by a name (ListAgents' names), case ignored. */
+export function sessionNamed(wanted: string): string | undefined {
+  const w = wanted.trim().toLowerCase();
+  return sessions().find((s) => s.name.trim().toLowerCase() === w)?.sessionId;
+}
+
+/** The name a running session goes by (what SendMessage takes), if it runs here. */
+export function liveSessionName(sessionId: string): string | undefined {
+  const named = sessions().filter((s) => s.sessionId === sessionId && alive(s.pid));
+  return named[named.length - 1]?.name;
+}
+
+function claudeBinary(): string {
+  const ext = vscode.extensions.getExtension(CLAUDE_CODE_EXTENSION_ID);
+  if (ext) {
+    const bin = path.join(
+      ext.extensionPath,
+      'resources',
+      'native-binary',
+      process.platform === 'win32' ? 'claude.exe' : 'claude',
+    );
+    if (fs.existsSync(bin)) return bin;
+  }
+  return 'claude';
+}
+
+/** Message a running session by its name. Resolves whether it went out. */
+export function relayToSession(name: string, text: string): Promise<boolean> {
+  const cwd = path.join(os.homedir(), PIXEL_AGENTS_DIR, RELAY_DIR);
+  try {
+    fs.mkdirSync(cwd, { recursive: true });
+  } catch {
+    return Promise.resolve(false);
+  }
+  const prompt =
+    'You are a relay. Call the SendMessage tool exactly once, with `to` set to the name between <to> and </to> ' +
+    'and `message` set to the text between <message> and </message>, copied exactly, character for character. ' +
+    'Do nothing else. Then answer with the single word ok, or with the error if the tool failed.\n' +
+    `<to>${name}</to>\n<message>${text}</message>`;
+  return new Promise((resolve) => {
+    execFile(
+      claudeBinary(),
+      ['-p', prompt, '--model', RELAY_MODEL, '--allowedTools', 'SendMessage'],
+      { cwd, timeout: RELAY_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      (err, stdout) => {
+        if (err) {
+          console.log(`[Pixel Agents] Relay to "${name}" failed: ${err.message}`);
+          resolve(false);
+          return;
+        }
+        resolve(/^\s*ok\b/i.test(stdout));
+      },
+    );
+  });
+}

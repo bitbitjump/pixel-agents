@@ -20,6 +20,8 @@ export const HOOK_SCRIPTS_DIR = '.pixel-agents/hooks';
 
 export const BASH_COMMAND_DISPLAY_MAX_LENGTH = 30;
 export const TASK_DESCRIPTION_DISPLAY_MAX_LENGTH = 40;
+/** How much of a SendMessage's first line its status carries (the office shows what was said). */
+export const SEND_MESSAGE_PREVIEW_CHARS = 60;
 
 // ── Terminal (standalone embedded terminal) ──────────────────
 // The raw PTY byte stream deliberately lives OUTSIDE the AsyncAPI contract --

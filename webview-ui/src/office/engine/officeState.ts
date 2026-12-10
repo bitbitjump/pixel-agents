@@ -21,6 +21,7 @@ import {
   PET_HIT_HALF_WIDTH,
   PET_HIT_HEIGHT,
   PHONE_RING_FRAME_SEC,
+  SAYING_SEC,
   TALK_MAX_SEC,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
@@ -1714,6 +1715,14 @@ export class OfficeState {
     }
   }
 
+  /** An agent messaged another session: what it said shows over its head a while. */
+  say(id: number, text: string): void {
+    const ch = this.characters.get(id);
+    if (!ch) return;
+    ch.saying = text;
+    ch.sayingSec = SAYING_SEC;
+  }
+
   /** A tool started or ended: the agent is getting somewhere. */
   noteProgress(id: number): void {
     const ch = this.characters.get(id);
@@ -2236,6 +2245,7 @@ export class OfficeState {
     const toDelete: number[] = [];
     for (const ch of this.characters.values()) {
       tickBlink(ch, dt, ch.state === CharacterState.TYPE);
+      if (ch.saying && (ch.sayingSec = (ch.sayingSec ?? 0) - dt) <= 0) ch.saying = null;
       const effect = advanceMatrixEffect(ch, dt);
       if (effect !== 'none') {
         if (effect === 'despawned') toDelete.push(ch.id);
