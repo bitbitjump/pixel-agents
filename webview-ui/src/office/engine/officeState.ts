@@ -10,6 +10,8 @@ import {
   COFFEE_MAX_SEC,
   COFFEE_MIN_SEC,
   COFFEE_REACH_TILES,
+  COPILOT_BLINK_SEC,
+  COPILOT_LIGHT_COLORS,
   DISMISS_BUBBLE_FAST_FADE_SEC,
   FURNITURE_ANIM_INTERVAL_SEC,
   GREETER_ID,
@@ -23,6 +25,7 @@ import {
   PHONE_RING_FRAME_SEC,
   SAYING_SEC,
   TALK_MAX_SEC,
+  TALK_TOOLS,
   WAITING_BUBBLE_DURATION_SEC,
 } from '../../constants.js';
 import { contextUsedShare } from '../contextGauge.js';
@@ -38,6 +41,7 @@ import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { isNotAComputer, pairWorkstations, seatsAtDesks } from '../layout/workstations.js';
 import {
   closedNotebookSprite,
+  copilotSprite,
   notedNotebookSprite,
   outboxSprite,
   PHONE_OFF_HOOK_SPRITE,
@@ -807,9 +811,7 @@ export class OfficeState {
    * so no computer) for an idle agent to rest on, and the path there. Skips every
    * agent's work seat and seats another agent is resting on or heading to.
    */
-  loungeSpot(
-    ch: Character,
-  ): { seat: Seat; path: Array<{ col: number; row: number }> } | null {
+  loungeSpot(ch: Character): { seat: Seat; path: Array<{ col: number; row: number }> } | null {
     const taken = new Set<string>();
     for (const c of this.characters.values()) {
       if (c.seatId) taken.add(c.seatId);
@@ -929,8 +931,10 @@ export class OfficeState {
     const table = this.meetingTable();
     if (table && droppedAt.some((t) => nearTiles(t, table.tiles))) {
       const spot =
-        this.nearestErrand(ch, table.spots.filter((t) => t.sit)) ??
-        this.nearestErrand(ch, table.spots);
+        this.nearestErrand(
+          ch,
+          table.spots.filter((t) => t.sit),
+        ) ?? this.nearestErrand(ch, table.spots);
       if (spot) {
         this.sendOnErrand(ch, spot, 0);
         return { agentId: id, awayFromDesk: false, nextToId: null, meeting: true };
@@ -967,7 +971,8 @@ export class OfficeState {
     if (this.meetingCache?.layout === this.layout) return this.meetingCache.table;
     const tilesOf = (item: PlacedFurniture, w: number, h: number) => {
       const t: string[] = [];
-      for (let dr = 0; dr < h; dr++) for (let dc = 0; dc < w; dc++) t.push(`${item.col + dc},${item.row + dr}`);
+      for (let dr = 0; dr < h; dr++)
+        for (let dc = 0; dc < w; dc++) t.push(`${item.col + dc},${item.row + dr}`);
       return t;
     };
     const pcTiles = new Set<string>();
@@ -983,7 +988,9 @@ export class OfficeState {
       const tiles = new Set(tilesOf(item, entry.footprintW, entry.footprintH));
       if ([...tiles].some((t) => pcTiles.has(t))) continue;
       const chairs = [...this.seats.values()].filter(
-        (s) => !tiles.has(`${s.seatCol},${s.seatRow}`) && nearTiles({ col: s.seatCol, row: s.seatRow }, tiles),
+        (s) =>
+          !tiles.has(`${s.seatCol},${s.seatRow}`) &&
+          nearTiles({ col: s.seatCol, row: s.seatRow }, tiles),
       );
       // Counted as pieces of furniture, not seats: a sofa seats two but is one
       // piece, and the living room's sofas must not outnumber the meeting room's chairs
@@ -1008,7 +1015,8 @@ export class OfficeState {
         for (const [dc, dr, dir] of beside) {
           const col = c + dc;
           const row = r + dr;
-          if (tiles.has(`${col},${row}`) || !isWalkable(col, row, this.tileMap, this.blockedTiles)) continue;
+          if (tiles.has(`${col},${row}`) || !isWalkable(col, row, this.tileMap, this.blockedTiles))
+            continue;
           if (spots.some((s) => s.col === col && s.row === row)) continue;
           spots.push({ kind: 'meeting', col, row, dir, uid: item.uid, sit: false });
         }
@@ -1091,7 +1099,10 @@ export class OfficeState {
   }
 
   /** Shut the notebooks nobody is using. */
-  private withNotebooks(instances: FurnitureInstance[], open: ReadonlySet<string>): FurnitureInstance[] {
+  private withNotebooks(
+    instances: FurnitureInstance[],
+    open: ReadonlySet<string>,
+  ): FurnitureInstance[] {
     // Shut, or (the meeting table's, with a conclusion unread) open with a note on it
     const looks = new Map<SpriteData, Array<{ at: string; look: (s: SpriteData) => SpriteData }>>();
     const table = this.conclusionsUnread > 0 ? this.meetingTable() : null;
@@ -1126,8 +1137,11 @@ export class OfficeState {
 
   /** Talks at the meeting table: who sits there, and those it waits to hear
    *  from (each: has it started answering, has it finished). */
-  private talks: Array<{ ids: number[]; waitFor: Map<number, 'told' | 'answering' | 'done'>; sec: number }> =
-    [];
+  private talks: Array<{
+    ids: number[];
+    waitFor: Map<number, 'told' | 'answering' | 'done'>;
+    sec: number;
+  }> = [];
 
   /** Agents talk at the meeting table (a message passed, or a call the user
    *  gathered): all go and sit there until everyone in `waitFor` has
@@ -1144,38 +1158,30 @@ export class OfficeState {
     for (const id of present) {
       const ch = this.characters.get(id)!;
       if (ch.errand?.kind === 'phone') continue; // waiting for the user comes first
-      // Working: it stays at its computer — unless it is one of those talking (SendMessage)
-      if (ch.isActive && !waitFor.includes(id)) continue;
+      // Busy: it stays at its computer — unless what it is doing is the talking (SendMessage)
+      if (ch.isActive && !TALK_TOOLS.has(ch.currentTool ?? '')) continue;
       // A chair first, like an agent dragged to the table; standing only when they're taken
       const spot =
-        this.nearestErrand(ch, table.spots.filter((t) => t.sit)) ?? this.nearestErrand(ch, table.spots);
+        this.nearestErrand(
+          ch,
+          table.spots.filter((t) => t.sit),
+        ) ?? this.nearestErrand(ch, table.spots);
       if (spot) this.sendOnErrand(ch, spot, 0);
     }
     const waits = new Map<number, 'told' | 'answering' | 'done'>();
     for (const id of waitFor) {
-      if (present.includes(id)) waits.set(id, this.characters.get(id)!.isActive ? 'answering' : 'told');
+      if (present.includes(id))
+        waits.set(id, this.characters.get(id)!.isActive ? 'answering' : 'told');
     }
     this.talks.push({ ids: present, waitFor: waits, sec: 0 });
   }
 
-  /** Agents at the meeting table that have sat there idle: once one starts
-   *  working it goes to its computer — unless it is answering the talk it was
-   *  called to (that IS the talk: it stays until it has answered). */
-  private idleAtMeeting = new Set<number>();
+  /** Work is done at a computer: an agent at the meeting table that starts
+   *  working (anything but the talking itself) goes back to its desk. Idle, or
+   *  messaging the others, it stays. */
   private leaveMeetingToWork(): void {
-    const answering = new Set(
-      this.talks.flatMap((t) => [...t.waitFor].filter(([, state]) => state !== 'done').map(([id]) => id)),
-    );
     for (const ch of this.characters.values()) {
-      if (ch.errand?.kind !== 'meeting' || answering.has(ch.id)) {
-        this.idleAtMeeting.delete(ch.id);
-        continue;
-      }
-      if (!ch.isActive) this.idleAtMeeting.add(ch.id);
-      else if (this.idleAtMeeting.has(ch.id)) {
-        ch.errandDone = true;
-        this.idleAtMeeting.delete(ch.id);
-      }
+      if (ch.errand?.kind === 'meeting' && !ch.errandDone && isWorking(ch)) ch.errandDone = true;
     }
   }
 
@@ -1597,15 +1603,21 @@ export class OfficeState {
     if (item) {
       let caller: { col: number; row: number } | null = null;
       for (let row = item.row - 1; row >= item.row - PHONE_CALLER_REACH_TILES && !caller; row--) {
-        if (isWalkable(item.col, row, this.tileMap, this.blockedTiles)) caller = { col: item.col, row };
+        if (isWalkable(item.col, row, this.tileMap, this.blockedTiles))
+          caller = { col: item.col, row };
       }
-      for (const [dc, dr] of [[-1, 0], [1, 0], [0, 1]]) {
+      for (const [dc, dr] of [
+        [-1, 0],
+        [1, 0],
+        [0, 1],
+      ]) {
         if (caller) break;
         const col = item.col + dc;
         const row = item.row + dr;
         if (isWalkable(col, row, this.tileMap, this.blockedTiles)) caller = { col, row };
       }
-      if (caller) phone = { uid: item.uid, caller, x: item.col * TILE_SIZE, y: item.row * TILE_SIZE };
+      if (caller)
+        phone = { uid: item.uid, caller, x: item.col * TILE_SIZE, y: item.row * TILE_SIZE };
     }
     this.phoneCache = { layout: this.layout, phone };
     return phone;
@@ -1695,7 +1707,10 @@ export class OfficeState {
       // A sofa first (the lounge), standing by a coffee only when they're all taken
       const spots = this.coffeeErrands();
       const spot =
-        this.nearestErrand(ch, spots.filter((s) => s.sit)) ?? this.nearestErrand(ch, spots);
+        this.nearestErrand(
+          ch,
+          spots.filter((s) => s.sit),
+        ) ?? this.nearestErrand(ch, spots);
       if (spot) this.sendOnErrand(ch, spot, COFFEE_MIN_SEC);
     }
   }
@@ -1806,6 +1821,37 @@ export class OfficeState {
     return this.furnitureAt(worldX, worldY, isOutboxType);
   }
 
+  /** What Copilot is up to: the Copilot bot's light. */
+  private copilotLight: CopilotLight = 'idle';
+  setCopilotState(state: CopilotLight): void {
+    if (state === this.copilotLight) return;
+    this.copilotLight = state;
+    this.rebuildFurnitureInstances();
+  }
+
+  /** A Copilot bot under a world point, if any: a click there opens Copilot. */
+  copilotAt(worldX: number, worldY: number): string | null {
+    return this.furnitureAt(worldX, worldY, (type) => type.startsWith(COPILOT_TYPE));
+  }
+
+  /** The Copilot bots' lights (red blinks). */
+  private withCopilot(instances: FurnitureInstance[]): FurnitureInstance[] {
+    if (this.copilotLight === 'idle') return instances;
+    const blinkOff =
+      this.copilotLight === 'waiting' &&
+      Math.floor(this.furnitureAnimTimer / COPILOT_BLINK_SEC) % 2 === 1;
+    const color = blinkOff ? null : COPILOT_LIGHT_COLORS[this.copilotLight];
+    const swaps = new Map<SpriteData, SpriteData>();
+    for (const [type, view] of COPILOT_VIEWS) {
+      const entry = getCatalogEntry(type);
+      if (entry) swaps.set(entry.sprite, copilotSprite(entry.sprite, color, view));
+    }
+    return instances.map((inst) => {
+      const bot = swaps.get(inst.sprite);
+      return bot ? { ...inst, sprite: bot } : inst;
+    });
+  }
+
   /** The letters in the trays. */
   private withOutbox(instances: FurnitureInstance[]): FurnitureInstance[] {
     if (this.outboxLetters === 0) return instances;
@@ -1819,7 +1865,6 @@ export class OfficeState {
       return tray ? { ...inst, sprite: tray } : inst;
     });
   }
-
 
   /** Notes waiting on the whiteboard: one sticky note each. */
   private whiteboardNotes = 0;
@@ -1893,12 +1938,16 @@ export class OfficeState {
     this.shownPhone = this.phoneLook();
     const birds = windowLook(this.furnitureAnimTimer, this.copilotMail);
     this.shownWindow = birds.key;
-    this.furniture = this.withOutbox(
-      this.withWindow(
-        this.withWhiteboard(
-          this.withPhone(this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks))),
+    this.furniture = this.withCopilot(
+      this.withOutbox(
+        this.withWindow(
+          this.withWhiteboard(
+            this.withPhone(
+              this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks)),
+            ),
+          ),
+          birds,
         ),
-        birds,
       ),
     );
   }
@@ -1922,13 +1971,18 @@ export class OfficeState {
     const entry = getCatalogEntry(WINDOW_TYPE);
     if (!entry) return instances;
     const art = windowSprite(entry.sprite, look);
-    return instances.map((inst) => (inst.sprite === entry.sprite ? { ...inst, sprite: art } : inst));
+    return instances.map((inst) =>
+      inst.sprite === entry.sprite ? { ...inst, sprite: art } : inst,
+    );
   }
 
   private windowCache: { layout: OfficeLayout; has: boolean } | null = null;
   private hasWindow(): boolean {
     if (this.windowCache?.layout !== this.layout) {
-      this.windowCache = { layout: this.layout, has: this.layout.furniture.some((f) => f.type === WINDOW_TYPE) };
+      this.windowCache = {
+        layout: this.layout,
+        has: this.layout.furniture.some((f) => f.type === WINDOW_TYPE),
+      };
     }
     return this.windowCache.has;
   }
@@ -1970,7 +2024,9 @@ export class OfficeState {
     const entry = getCatalogEntry(WHITEBOARD_TYPE);
     if (!entry || this.whiteboardNotes === 0) return instances;
     const board = whiteboardSprite(entry.sprite, this.whiteboardNotes);
-    return instances.map((inst) => (inst.sprite === entry.sprite ? { ...inst, sprite: board } : inst));
+    return instances.map((inst) =>
+      inst.sprite === entry.sprite ? { ...inst, sprite: board } : inst,
+    );
   }
 
   /** Swap each double bookshelf's art for the memory bookshelf. */
@@ -2320,7 +2376,8 @@ export class OfficeState {
       !sameSet(shelves, this.litShelves) ||
       !sameSet(notebooks, this.shownNotebooks) ||
       this.phoneLook() !== this.shownPhone ||
-      (this.hasWindow() && windowLook(this.furnitureAnimTimer, this.copilotMail).key !== this.shownWindow)
+      (this.hasWindow() &&
+        windowLook(this.furnitureAnimTimer, this.copilotMail).key !== this.shownWindow)
     ) {
       this.rebuildFurnitureInstances(lit, shelves, notebooks);
     }
@@ -2423,6 +2480,19 @@ export interface MemoryBook {
 
 const NOTEBOOK_TYPE = 'NOTEBOOK';
 const WINDOW_TYPE = 'WINDOW';
+/** Using a tool other than the talking ones (TALK_TOOLS): work, done at a
+ *  computer. Thinking or writing a reply (no tool yet this turn) is not. */
+function isWorking(ch: Character): boolean {
+  return ch.isActive && !!ch.currentTool && !TALK_TOOLS.has(ch.currentTool);
+}
+const COPILOT_TYPE = 'COPILOT';
+/** Each rotation of the Copilot bot and which way it faces. */
+const COPILOT_VIEWS: Array<[string, TrayView]> = [
+  [COPILOT_TYPE, 'front'],
+  [`${COPILOT_TYPE}_BACK`, 'back'],
+  [`${COPILOT_TYPE}_SIDE`, 'side'],
+];
+export type CopilotLight = 'idle' | 'working' | 'waiting' | 'stopped';
 const OUTBOX_TYPE = 'OUTBOX';
 /** The letter tray's rotations (the ":left" side shares the side art, mirrored when drawn). */
 const OUTBOX_VIEWS: Array<[string, TrayView]> = [

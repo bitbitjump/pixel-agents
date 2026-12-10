@@ -41,3 +41,24 @@ describe('copilotNeeds', () => {
     ).toBeUndefined();
   });
 });
+
+describe('copilotLight', () => {
+  it('red while a tool waits, yellow once stopped (until seen), green while records come', async () => {
+    const { copilotLight } = await import('../../adapters/vscode/copilotState.js');
+    const tool = [
+      rec('tool.execution_start', '2026-12-10T01:58:00.000Z', { toolName: 'run_in_terminal' }),
+    ];
+    expect(copilotLight(tool, NOW, new Set())).toBe('waiting');
+    const quiet = [rec('assistant.turn_start', '2026-12-10T01:54:07.553Z')];
+    expect(copilotLight(quiet, NOW, new Set())).toBe('stopped');
+    expect(
+      copilotLight(quiet, NOW, new Set(['assistant.turn_start-2026-12-10T01:54:07.553Z'])),
+    ).toBe('idle');
+    expect(
+      copilotLight([rec('assistant.message', '2026-12-10T01:59:50.000Z')], NOW, new Set()),
+    ).toBe('working');
+    expect(
+      copilotLight([rec('assistant.turn_end', '2026-12-09T01:00:00.000Z')], NOW, new Set()),
+    ).toBe('idle');
+  });
+});

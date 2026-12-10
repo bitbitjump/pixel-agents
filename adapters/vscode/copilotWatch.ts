@@ -2,74 +2,82 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
+import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import {
   CHAT_OPEN_COMMAND,
   COPILOT_CHAT_DIR,
   COPILOT_POLL_MS,
-  COPILOT_STOPPED_SHOWN_SEC,
   COPILOT_TAIL_BYTES,
   COPILOT_TRANSCRIPTS_DIR,
 } from './constants.js';
-import { copilotNeeds } from './copilotState.js';
+import { type CopilotLight, copilotLight, copilotNeeds } from './copilotState.js';
 
 /**
- * Keeps an eye on Copilot (the user's other agent) so it isn't forgotten:
- * when it waits for permission, or has stopped, the status bar says so and a
- * notice comes once (Open Copilot / Got it). The newest transcript of any
- * workspace counts; one more than a day old is left alone.
+ * Keeps an eye on Copilot (the user's other agent) so it isn't forgotten: the
+ * Copilot bot in the office shows it (copilotState): red while a tool waits
+ * (most likely for the user's OK; that one also says so once, since Copilot
+ * sits stuck until answered), yellow once it stopped, green while it works.
+ * Clicking the bot opens Copilot and counts as having looked. The newest
+ * transcript of any workspace counts; one more than a day old is left alone.
  */
 export class CopilotWatch {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  /** States already told (and those the user said "got it" to). */
+  private shown: CopilotLight | null = null;
+  /** Waits already told, and stops the user has looked at (by record). */
   private told = new Set<string>();
-  private dismissed = new Set<string>();
+  private seen = new Set<string>();
+  private lastKey: string | undefined;
 
-  constructor(private readonly workspaceStorage: string) {
-    this.item.command = CHAT_OPEN_COMMAND;
-  }
+  constructor(
+    private readonly store: AgentStateStore,
+    private readonly workspaceStorage: string,
+  ) {}
 
   start(): void {
+    this.check();
     this.timer = setInterval(() => this.check(), COPILOT_POLL_MS);
   }
 
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    this.item.dispose();
+  }
+
+  /** Re-send the light (a webview that just loaded). */
+  refresh(): void {
+    this.shown = null;
+    this.check();
+  }
+
+  /** The bot was clicked: open Copilot; a stop is now seen. */
+  open(): void {
+    if (this.lastKey) this.seen.add(this.lastKey);
+    void vscode.commands.executeCommand(CHAT_OPEN_COMMAND);
+    this.check();
   }
 
   private check(): void {
     const file = newestTranscript(this.workspaceStorage);
-    const state = file ? copilotNeeds(tail(file), Date.now()) : undefined;
-    // A stop long ago was seen to (or forgotten for good): the bar stays clear
-    const stale = state?.kind === 'stopped' && state.ageSec > COPILOT_STOPPED_SHOWN_SEC;
-    if (!state || stale || this.dismissed.has(state.key)) {
-      this.item.hide();
-      return;
+    const lines = file ? tail(file) : [];
+    const now = Date.now();
+    const needs = copilotNeeds(lines, now);
+    this.lastKey = needs?.key;
+    const light = file ? copilotLight(lines, now, this.seen) : 'idle';
+    if (light !== this.shown) {
+      this.shown = light;
+      this.store.broadcast({ type: 'copilotState', state: light });
     }
-    const text =
-      state.kind === 'tool'
-        ? `Copilot 卡在「${state.tool ?? '工具'}」：可能在等你同意（或指令跑很久）`
-        : 'Copilot 停下來了：做完了，或在等你';
-    this.item.text = state.kind === 'tool' ? `$(warning) ${text}` : `$(bell) ${text}`;
-    this.item.tooltip = '點一下打開 Copilot';
-    this.item.show();
-    if (this.told.has(state.key)) return;
-    this.told.add(state.key);
+    if (light !== 'waiting' || !needs || this.told.has(needs.key)) return;
+    this.told.add(needs.key);
     const OPEN = '打開 Copilot';
-    const OK = '知道了';
-    const show =
-      state.kind === 'tool'
-        ? vscode.window.showWarningMessage
-        : vscode.window.showInformationMessage;
-    void show(`${text}。`, OPEN, OK).then((pick) => {
-      if (pick === OPEN) void vscode.commands.executeCommand(CHAT_OPEN_COMMAND);
-      if (pick === OK) {
-        this.dismissed.add(state.key);
-        this.item.hide();
-      }
-    });
+    void vscode.window
+      .showWarningMessage(
+        `Copilot 卡在「${needs.tool ?? '工具'}」：可能在等你同意（或指令跑很久）。`,
+        OPEN,
+      )
+      .then((pick) => {
+        if (pick === OPEN) void vscode.commands.executeCommand(CHAT_OPEN_COMMAND);
+      });
   }
 }
 

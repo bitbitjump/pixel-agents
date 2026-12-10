@@ -489,7 +489,8 @@ export function OfficeCanvas({
       }
       officeState.hoveredAgentId = hitId;
       // A book on the memory shelf: its memory's name by the pointer
-      const book = hitId === null && petId === null ? officeState.bookAt(pos.worldX, pos.worldY) : null;
+      const book =
+        hitId === null && petId === null ? officeState.bookAt(pos.worldX, pos.worldY) : null;
       const box = containerRef.current?.getBoundingClientRect();
       setBookTip(
         book && box ? { name: book.name, x: e.clientX - box.left, y: e.clientY - box.top } : null,
@@ -544,10 +545,7 @@ export function OfficeCanvas({
       // Right-click in edit mode for erasing
       if (e.button === 2 && isEditMode) {
         const tile = screenToTile(e.clientX, e.clientY);
-        if (
-          tile &&
-          erasesOnRightClick(editorState)
-        ) {
+        if (tile && erasesOnRightClick(editorState)) {
           const layout = officeState.getLayout();
           if (tile.col >= 0 && tile.col < layout.cols && tile.row >= 0 && tile.row < layout.rows) {
             isEraseDraggingRef.current = true;
@@ -810,6 +808,12 @@ export function OfficeCanvas({
         return;
       }
 
+      // The Copilot bot: open Copilot (its light says what it is up to)
+      if (officeState.copilotAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openCopilot' });
+        return;
+      }
+
       // A letter tray: the calls agents left in the outbox
       if (officeState.outboxAt(pos.worldX, pos.worldY) !== null) {
         transport.send({ type: 'openOutbox' });
@@ -926,14 +930,11 @@ export function OfficeCanvas({
     };
   }, [isEditMode, editorState]);
 
-  const handleContextMenu = useCallback(
-    (e: React.MouseEvent) => {
-      // No browser menu over the office. A right click walks the selected
-      // agent on mouse up (handleMouseUp), so a right drag can pan instead.
-      e.preventDefault();
-    },
-    [],
-  );
+  const handleContextMenu = useCallback((e: React.MouseEvent) => {
+    // No browser menu over the office. A right click walks the selected
+    // agent on mouse up (handleMouseUp), so a right drag can pan instead.
+    e.preventDefault();
+  }, []);
 
   // Wheel: Ctrl+wheel to zoom, plain wheel/trackpad to pan
   const handleWheel = useCallback(
@@ -994,7 +995,9 @@ export function OfficeCanvas({
       }
       e.preventDefault();
       const px =
-        ARROW_PAN_STEP_PX * (e.shiftKey ? ARROW_PAN_FAST_MULTIPLIER : 1) * (window.devicePixelRatio || 1);
+        ARROW_PAN_STEP_PX *
+        (e.shiftKey ? ARROW_PAN_FAST_MULTIPLIER : 1) *
+        (window.devicePixelRatio || 1);
       officeState.breakCameraFollow();
       panRef.current = clampPan(panRef.current.x + dir[0] * px, panRef.current.y + dir[1] * px);
     };

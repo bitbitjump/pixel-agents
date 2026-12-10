@@ -1000,3 +1000,15 @@ export const WINDOW_BIRD_STEPS_PER_SEC = 8;
 
 /** Two agents talking at the meeting table go back after this long, answered or not. */
 export const TALK_MAX_SEC = 600;
+
+/** The Copilot bot's light: Copilot working, waiting (most likely for the user's OK), stopped. */
+export const COPILOT_LIGHT_COLORS = {
+  working: '#50DC78',
+  waiting: '#F04646',
+  stopped: '#FAD250',
+} as const;
+/** The red light blinks: on and off this long each. */
+export const COPILOT_BLINK_SEC = 0.6;
+
+/** Tools that ARE the talking (messaging other sessions): an agent using them may sit at the meeting table. */
+export const TALK_TOOLS: ReadonlySet<string> = new Set(['SendMessage', 'ListAgents']);

@@ -89,6 +89,7 @@ components:
         - $ref: '#/components/schemas/WhiteboardNotes'
         - $ref: '#/components/schemas/CopilotMail'
         - $ref: '#/components/schemas/OutboxCalls'
+        - $ref: '#/components/schemas/CopilotState'
         - $ref: '#/components/schemas/Conclusions'
         - $ref: '#/components/schemas/MeetingEnded'
         - $ref: '#/components/schemas/AgentsTalk'
@@ -158,6 +159,7 @@ components:
         - $ref: '#/components/schemas/OpenNotebook'
         - $ref: '#/components/schemas/OpenCopilotReply'
         - $ref: '#/components/schemas/OpenOutbox'
+        - $ref: '#/components/schemas/OpenCopilot'
         - $ref: '#/components/schemas/StartMeeting'
         - $ref: '#/components/schemas/CloseAgent'
         - $ref: '#/components/schemas/SaveAgentSeats'
@@ -369,6 +371,18 @@ components:
           const: whiteboardNotes
         count:
           type: integer
+
+    CopilotState:
+      description: What Copilot (the user's other agent) is up to, shown on the Copilot bot's light — idle, working, waiting (a tool started and not finished, most likely asking the user's permission) or stopped (done, or waiting for the user).
+      type: object
+      additionalProperties: false
+      required: [type, state]
+      properties:
+        type:
+          const: copilotState
+        state:
+          type: string
+          enum: [idle, working, waiting, stopped]
 
     OutboxCalls:
       description: How many calls agents left in the outbox for the user to read and gather (one letter each in the letter tray).
@@ -1455,6 +1469,15 @@ components:
           type: array
           items:
             type: integer
+
+    OpenCopilot:
+      description: The Copilot bot was clicked; open Copilot's chat (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openCopilot
 
     OpenOutbox:
       description: The letter tray (or the empty meeting table) was clicked; show what agents asked to talk about (VS Code only).

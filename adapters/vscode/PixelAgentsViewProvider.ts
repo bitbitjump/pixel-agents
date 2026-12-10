@@ -256,7 +256,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (id, text) => this.deliver(id, text),
     );
     this.copilotWindow.start();
-    this.copilotWatch = new CopilotWatch(path.join(userDir, 'workspaceStorage'));
+    this.copilotWatch = new CopilotWatch(this.store, path.join(userDir, 'workspaceStorage'));
     this.copilotWatch.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
     this.outbox.start();
@@ -935,6 +935,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             void revealClaudeChatTab(agent.sessionId, agent.jsonlFile);
           }
         }
+      } else if (message.type === 'openCopilot') {
+        this.copilotWatch?.open();
       } else if (message.type === 'openOutbox') {
         void this.outbox?.open();
       } else if (message.type === 'openCopilotReply') {
@@ -1406,6 +1408,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             this.copilotWindow?.refresh(true);
             this.outbox?.refresh(true);
             this.conclusions?.refresh(true);
+            this.copilotWatch?.refresh();
             this.startLayoutWatcher();
           }
         })();

@@ -1,4 +1,8 @@
-import { COPILOT_IDLE_SEC, COPILOT_STUCK_TOOL_SEC } from './constants.js';
+import {
+  COPILOT_IDLE_SEC,
+  COPILOT_STOPPED_SHOWN_SEC,
+  COPILOT_STUCK_TOOL_SEC,
+} from './constants.js';
 
 /** What Copilot's newest transcript says it is doing. */
 export interface CopilotState {
@@ -51,4 +55,27 @@ export function copilotNeeds(lines: string[], now: number): CopilotState | undef
     return { key: last.id, kind: 'stopped', ageSec };
   }
   return undefined;
+}
+
+export type CopilotLight = 'idle' | 'working' | 'waiting' | 'stopped';
+
+/** The Copilot bot's light: red while a tool waits (permission), yellow once it
+ *  stopped (until the user has looked, `seen`), green while records keep coming. */
+export function copilotLight(
+  lines: string[],
+  now: number,
+  seen: ReadonlySet<string>,
+): CopilotLight {
+  const needs = copilotNeeds(lines, now);
+  if (needs?.kind === 'tool') return 'waiting';
+  if (needs?.kind === 'stopped') {
+    return needs.ageSec <= COPILOT_STOPPED_SHOWN_SEC && !seen.has(needs.key) ? 'stopped' : 'idle';
+  }
+  const last = lines[lines.length - 1];
+  try {
+    const at = Date.parse((JSON.parse(last ?? '') as { timestamp?: string }).timestamp ?? '');
+    return now - at < COPILOT_IDLE_SEC * 1000 ? 'working' : 'idle';
+  } catch {
+    return 'idle';
+  }
 }

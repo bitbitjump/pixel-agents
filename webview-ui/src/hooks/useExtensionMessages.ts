@@ -16,7 +16,7 @@ import {
   restoreAgent,
   staleAgentIds,
 } from '../office/engine/existingAgents.js';
-import type { OfficeState } from '../office/engine/officeState.js';
+import type { CopilotLight, OfficeState } from '../office/engine/officeState.js';
 import { setGhostHeadlessAgents as setRendererGhostHeadlessAgents } from '../office/engine/renderer.js';
 import { setFloorSprites } from '../office/floorTiles.js';
 import { buildDynamicCatalog } from '../office/layout/furnitureCatalog.js';
@@ -430,6 +430,8 @@ export function useExtensionMessages(
         os.setWhiteboardNotes(msg.count as number);
       } else if (msg.type === 'conclusions') {
         os.setConclusions(msg.unread as number);
+      } else if (msg.type === 'copilotState') {
+        os.setCopilotState(msg.state as CopilotLight);
       } else if (msg.type === 'outboxCalls') {
         os.setOutboxLetters(msg.count as number);
       } else if (msg.type === 'agentsTalk') {

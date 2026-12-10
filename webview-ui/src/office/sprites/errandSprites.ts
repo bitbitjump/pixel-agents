@@ -37,32 +37,36 @@ function inTile(sprite: SpriteData): SpriteData {
 }
 
 /** The red phone (the PHONE furniture's art), receiver on its cradle. */
-export const PHONE_SPRITE = inTile(grid(
-  [
-    '.oooooooo.',
-    'orllrrlllo',
-    'oddooooddo',
-    '.orrwwrro.',
-    'orrwrrwrro',
-    'oddddddddo',
-    '.oooooooo.',
-  ],
-  P,
-));
+export const PHONE_SPRITE = inTile(
+  grid(
+    [
+      '.oooooooo.',
+      'orllrrlllo',
+      'oddooooddo',
+      '.orrwwrro.',
+      'orrwrrwrro',
+      'oddddddddo',
+      '.oooooooo.',
+    ],
+    P,
+  ),
+);
 
 /** The phone with its receiver lifted. */
-export const PHONE_OFF_HOOK_SPRITE = inTile(grid(
-  [
-    '..........',
-    '..........',
-    '.oo....oo.',
-    '.orrwwrro.',
-    'orrwrrwrro',
-    'oddddddddo',
-    '.oooooooo.',
-  ],
-  P,
-));
+export const PHONE_OFF_HOOK_SPRITE = inTile(
+  grid(
+    [
+      '..........',
+      '..........',
+      '.oo....oo.',
+      '.orrwwrro.',
+      'orrwrrwrro',
+      'oddddddddo',
+      '.oooooooo.',
+    ],
+    P,
+  ),
+);
 
 /** The receiver held to the ear (3×8). */
 export const RECEIVER_SPRITE = grid(['ooo', 'olr', 'ord', '.o.', '.o.', 'ooo', 'olr', 'ooo'], P);
@@ -143,7 +147,10 @@ export type TrayView = 'front' | 'back' | 'side';
 /** Where the letters go per view: the letter art, its first column and row,
  *  the row of the tray's near lip (letters stand behind it), and how far
  *  every other letter leans sideways. Each letter stands one row above the last. */
-const TRAY_VIEWS: Record<TrayView, { letter: SpriteData; x0: number; y0: number; lip: number; dx: number }> = {
+const TRAY_VIEWS: Record<
+  TrayView,
+  { letter: SpriteData; x0: number; y0: number; lip: number; dx: number }
+> = {
   front: { letter: LETTER, x0: 3, y0: 2, lip: 6, dx: 1 },
   back: { letter: LETTER, x0: 3, y0: 1, lip: 4, dx: 1 },
   side: { letter: LETTER_SIDE, x0: 6, y0: 2, lip: 7, dx: 0 },
@@ -151,7 +158,11 @@ const TRAY_VIEWS: Record<TrayView, { letter: SpriteData; x0: number; y0: number;
 const trays = new WeakMap<SpriteData, Map<number, SpriteData>>();
 
 /** The letter tray with the agents' calls in it, one letter each (stacked, at most OUTBOX_MAX_LETTERS). */
-export function outboxSprite(base: SpriteData, letters: number, view: TrayView = 'front'): SpriteData {
+export function outboxSprite(
+  base: SpriteData,
+  letters: number,
+  view: TrayView = 'front',
+): SpriteData {
   const n = Math.max(0, Math.min(letters, OUTBOX_MAX_LETTERS));
   if (n === 0) return base;
   let cache = trays.get(base);
@@ -206,7 +217,11 @@ export function closedNotebookSprite(open: SpriteData): SpriteData {
     for (let x = 0; x < w; x++) {
       const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1;
       const spine = wide ? x === 1 : y === h - 2;
-      out[y0 + y][x0 + x] = edge ? NOTEBOOK_COVER.outline : spine ? NOTEBOOK_COVER.spine : NOTEBOOK_COVER.cover;
+      out[y0 + y][x0 + x] = edge
+        ? NOTEBOOK_COVER.outline
+        : spine
+          ? NOTEBOOK_COVER.spine
+          : NOTEBOOK_COVER.cover;
     }
   }
   // The ribbon: down the cover near its far edge
@@ -244,5 +259,46 @@ export function notedNotebookSprite(open: SpriteData): SpriteData {
   }
   if (out[y0]?.[x0 + 1] !== undefined) out[y0][x0 + 1] = C.pin;
   noted.set(open, out);
+  return out;
+}
+
+/** Where the Copilot bot's lights are, per view: the antenna tip, and the eyes
+ *  where the view shows them. */
+const BOT_LIGHTS: Record<TrayView, Array<[number, number]>> = {
+  front: [
+    [7, 0],
+    [8, 0],
+    [6, 5],
+    [6, 6],
+    [9, 5],
+    [9, 6],
+  ],
+  back: [
+    [7, 0],
+    [8, 0],
+  ],
+  side: [
+    [7, 0],
+    [8, 0],
+    [9, 5],
+    [9, 6],
+  ],
+};
+const bots = new WeakMap<SpriteData, Map<string, SpriteData>>();
+
+/** The Copilot bot with its lights in a colour (off: the art as drawn). */
+export function copilotSprite(
+  base: SpriteData,
+  color: string | null,
+  view: TrayView = 'front',
+): SpriteData {
+  if (!color) return base;
+  let cache = bots.get(base);
+  if (!cache) bots.set(base, (cache = new Map()));
+  const hit = cache.get(`${view}:${color}`);
+  if (hit) return hit;
+  const out = base.map((row) => [...row]);
+  for (const [x, y] of BOT_LIGHTS[view]) if (out[y]?.[x]) out[y][x] = color;
+  cache.set(`${view}:${color}`, out);
   return out;
 }

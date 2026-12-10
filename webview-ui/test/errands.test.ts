@@ -8,12 +8,22 @@ import assert from 'node:assert/strict';
 
 import { beforeAll, test } from 'vitest';
 
-import { COFFEE_MIN_SEC, ERRAND_COLORS, SAYING_SEC, SEND_MESSAGE_SAID } from '../src/constants.js';
+import {
+  COFFEE_MIN_SEC,
+  COPILOT_LIGHT_COLORS,
+  ERRAND_COLORS,
+  SAYING_SEC,
+  SEND_MESSAGE_SAID,
+} from '../src/constants.js';
 import { getCharacterSprite, isSitting } from '../src/office/engine/characters.js';
 import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
-import { PHONE_OFF_HOOK_SPRITE, PHONE_SPRITE } from '../src/office/sprites/errandSprites.js';
+import {
+  copilotSprite,
+  PHONE_OFF_HOOK_SPRITE,
+  PHONE_SPRITE,
+} from '../src/office/sprites/errandSprites.js';
 import type { CharacterSprites } from '../src/office/sprites/spriteData.js';
 import type { OfficeLayout } from '../src/office/types.js';
 import { Direction, TileType } from '../src/office/types.js';
@@ -24,7 +34,17 @@ const fill = (w: number, h: number) =>
 
 beforeAll(() => {
   const entry = (id: string, category: Entry['category'], w: number, h: number, extra = {}) =>
-    ({ id, label: id, category, width: w * 16, height: h * 16, footprintW: w, footprintH: h, isDesk: false, ...extra }) as Entry;
+    ({
+      id,
+      label: id,
+      category,
+      width: w * 16,
+      height: h * 16,
+      footprintW: w,
+      footprintH: h,
+      isDesk: false,
+      ...extra,
+    }) as Entry;
   assert.ok(
     buildDynamicCatalog({
       catalog: [
@@ -36,7 +56,11 @@ beforeAll(() => {
         entry('WHITEBOARD', 'storage', 2, 2),
         entry('NOTEBOOK', 'electronics', 1, 1, { canPlaceOnSurfaces: true }),
         entry('OUTBOX', 'misc', 1, 1, { canPlaceOnSurfaces: true }),
-        entry('OUTBOX_SIDE', 'misc', 1, 1, { canPlaceOnSurfaces: true, orientation: 'side', mirrorSide: true }),
+        entry('OUTBOX_SIDE', 'misc', 1, 1, {
+          canPlaceOnSurfaces: true,
+          orientation: 'side',
+          mirrorSide: true,
+        }),
         entry('WINDOW', 'wall', 2, 2, { canPlaceOnWalls: true }),
       ],
       sprites: {
@@ -178,6 +202,7 @@ test('agents put down at the meeting table take a place there until the message 
   });
   os.addAgent(1, undefined, undefined, 'c1', true);
   run(os, 0.5);
+  os.setAgentActive(1, false);
   const a = os.characters.get(1)!;
   os.pickUp(1, 0, 0);
   os.moveHeld(3 * 16 + 8, 6 * 16);
@@ -249,7 +274,7 @@ test('a notebook lies open while its agent works, shut otherwise', () => {
   assert.equal(lit(book()), open, 'open again at work');
 });
 
-test('the window: a sparrow on the sill, Copilot\'s pigeon while a reply waits', async () => {
+test("the window: a sparrow on the sill, Copilot's pigeon while a reply waits", async () => {
   const { windowLook, windowSprite } = await import('../src/office/sprites/windowBirds.js');
   const base = Array.from({ length: 32 }, () => Array<string>(32).fill(''));
   const calm = windowLook(1, false);
@@ -262,10 +287,13 @@ test('the window: a sparrow on the sill, Copilot\'s pigeon while a reply waits',
   assert.ok(drawn(mail) > drawn(calm));
   const looks = new Set(Array.from({ length: 24 * 8 }, (_, i) => windowLook(i / 8, false).key));
   assert.ok(looks.size > 10, 'it moves through the cycle');
-  assert.ok([...Array(24).keys()].some((s) => windowLook(s + 0.5, false).sparrow === null), 'it flies off');
+  assert.ok(
+    [...Array(24).keys()].some((s) => windowLook(s + 0.5, false).sparrow === null),
+    'it flies off',
+  );
 });
 
-test('an agent waiting for Copilot\'s reply goes to the window to meet the pigeon', () => {
+test("an agent waiting for Copilot's reply goes to the window to meet the pigeon", () => {
   const os = new OfficeState({
     ...layout(),
     furniture: [...layout().furniture, { uid: 'win', type: 'WINDOW', col: 4, row: 3 }],
@@ -277,7 +305,10 @@ test('an agent waiting for Copilot\'s reply goes to the window to meet the pigeo
   os.setCopilotMail(true, [1]);
   run(os, 6);
   assert.equal(a.errand?.kind, 'window');
-  assert.ok(['4,6', '5,6'].includes(`${a.tileCol},${a.tileRow}`), 'a tile back from the window, not hiding the pigeon');
+  assert.ok(
+    ['4,6', '5,6'].includes(`${a.tileCol},${a.tileRow}`),
+    'a tile back from the window, not hiding the pigeon',
+  );
   assert.equal(a.dir, Direction.UP);
   assert.equal(os.characters.get(2)!.errand ?? null, null, 'only the one waiting');
   assert.equal(os.windowAt(4 * 16 + 8, 3 * 16 + 8), 'win');
@@ -319,7 +350,7 @@ test('two agents passing a message go to the meeting table until the one told ha
   assert.equal(b.errand ?? null, null);
 });
 
-test('at the meeting table: the one called answers there, anyone else who starts working goes to the computer', () => {
+test('at the meeting table: replying stays, working (a tool other than messaging) goes to the computer', () => {
   const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
   const os = new OfficeState({
     ...layout(),
@@ -343,15 +374,20 @@ test('at the meeting table: the one called answers there, anyone else who starts
   run(os, 6);
   assert.equal(c.errand?.kind === 'meeting', false, 'a working agent is not called away');
   os.setAgentActive(2, true); // answering the talk: that is the talk
+  os.setAgentTool(2, 'SendMessage');
   run(os, 2);
   assert.equal(b.errand?.kind, 'meeting', 'answers at the table');
   os.setAgentActive(1, true); // the writer starts on something else
+  os.setAgentTool(1, 'Read');
   run(os, 6);
   assert.notEqual(a.errand?.kind, 'meeting', 'goes to work at its computer');
-  assert.equal(b.errand?.kind, 'meeting', 'the one answering stays');
+  assert.equal(b.errand?.kind, 'meeting', 'the one messaging stays');
+  os.setAgentTool(2, 'Edit'); // once it works too, so does it
+  run(os, 6);
+  assert.notEqual(b.errand?.kind, 'meeting');
 });
 
-test('agents messaging each other (SendMessage) both go to the table, busy or not', () => {
+test('agents messaging each other (SendMessage) both go to the table', () => {
   const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
   const os = new OfficeState({
     ...layout(),
@@ -366,7 +402,8 @@ test('agents messaging each other (SendMessage) both go to the table, busy or no
   os.addAgent(1, undefined, undefined, 'c1', true);
   os.addAgent(2, undefined, undefined, 'c2', true);
   run(os, 0.5);
-  os.setAgentActive(1, true); // the sender is mid-turn
+  os.setAgentActive(1, true); // the sender is mid-turn, messaging
+  os.setAgentTool(1, 'SendMessage');
   os.setAgentActive(2, false);
   os.startTalk([1, 2], [1, 2]);
   run(os, 6);
@@ -374,7 +411,7 @@ test('agents messaging each other (SendMessage) both go to the table, busy or no
   assert.equal(os.characters.get(2)!.errand?.kind, 'meeting');
 });
 
-test('a conclusion to read: the meeting table\'s notebook lies open with a note', () => {
+test("a conclusion to read: the meeting table's notebook lies open with a note", () => {
   const chair = (uid: string, col: number, row: number) => ({ uid, type: 'TEST_CHAIR', col, row });
   const os = new OfficeState({
     ...layout(),
@@ -463,7 +500,12 @@ test('at the letter tray and the window an agent reads its letter, it does not s
   const frame = (name: string) => [[name]];
   const pair = (name: string) => [frame(`${name}0`), frame(`${name}1`)];
   const byDir = <T>(make: () => T) =>
-    ({ [Direction.DOWN]: make(), [Direction.UP]: make(), [Direction.LEFT]: make(), [Direction.RIGHT]: make() }) as Record<Direction, T>;
+    ({
+      [Direction.DOWN]: make(),
+      [Direction.UP]: make(),
+      [Direction.LEFT]: make(),
+      [Direction.RIGHT]: make(),
+    }) as Record<Direction, T>;
   const sprites = {
     walk: byDir(() => [frame('w0'), frame('w1'), frame('w2'), frame('w3')]),
     typing: byDir(() => pair('type')),
@@ -501,4 +543,18 @@ test('what an agent says to another session shows over its head a while', () => 
   assert.equal(os.characters.get(1)?.saying, '→ data-54：欄位要一樣嗎');
   run(os, SAYING_SEC);
   assert.equal(os.characters.get(1)?.saying, null);
+});
+
+const GRAY = COPILOT_LIGHT_COLORS.stopped;
+const RED = COPILOT_LIGHT_COLORS.waiting;
+
+test("the Copilot bot's light: antenna and eyes in the state's colour, off = as drawn", () => {
+  const base = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => GRAY));
+  assert.equal(copilotSprite(base, null), base);
+  const red = copilotSprite(base, RED, 'front');
+  assert.equal(red[0][7], RED);
+  assert.equal(red[5][6], RED);
+  assert.equal(red[3][3], GRAY);
+  assert.equal(copilotSprite(base, RED, 'back')[5][6], GRAY); // no eyes from behind
+  assert.equal(copilotSprite(base, RED, 'front'), red); // cached
 });
