@@ -111,7 +111,10 @@ export class Whiteboard {
     await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
     const choice = await vscode.window.showWarningMessage(
       `把「${titleOf(note)}」送給 Copilot 執行嗎？`,
-      { modal: true, detail: '會用 Copilot 的 agent 模式開新對話，把這張便利貼的內容當成指示送出。' },
+      {
+        modal: true,
+        detail: '會用 Copilot 的 agent 模式開新對話，把這張便利貼的內容當成指示送出。',
+      },
       '送出',
     );
     if (choice !== '送出') return;
@@ -180,4 +183,3 @@ function noteInStatus(status: string): string | null {
   const m = new RegExp(`^(?:Writing|Editing) ${WHITEBOARD_STATUS_WORD} (.+?\\.md)`).exec(status);
   return m ? m[1] : null;
 }
-

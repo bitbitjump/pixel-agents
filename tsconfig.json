@@ -12,12 +12,14 @@
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"allowUnreachableCode": false,
-		"noFallthroughCasesInSwitch": true
+		"noFallthroughCasesInSwitch": true,
+		"allowArbitraryExtensions": true
 	},
 	"include": [
 		"adapters/vscode",
 		"server/src",
-		"core/src"
+		"core/src",
+		"scripts/remote-hook.d.py.ts"
 	],
 	"exclude": [
 		"node_modules",

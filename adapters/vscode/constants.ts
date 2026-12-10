@@ -89,8 +89,21 @@ export const REMOTE_OFFICE_MAIL_PATH = '/mail';
 export const REMOTE_OFFICE_MAIL_FILE = 'remote-mail.json';
 /** At most this many messages wait per remote session (the oldest go). */
 export const REMOTE_OFFICE_MAX_MAIL = 20;
-/** A remote agent's Write to its own outbox: forwarded to this office's outbox. */
-export const REMOTE_OUTBOX_FILE = /\/\.pixel-agents\/outbox\/([^/]+\.md)$/;
+/** A remote agent's Write to its own outbox or send folder: forwarded to the same folder here. */
+export const REMOTE_OUTBOX_FILE = /\/\.pixel-agents\/(outbox|send)\/([^/]+\.md)$/;
+/** A remote agent's conclusion: onto this office's meeting table. */
+export const REMOTE_CONCLUSION_FILE = /\/\.pixel-agents\/conclusions\/([^/]+\.md)$/;
+/** Who is in the office, for the remote machines' scripts (agents.md there). */
+export const REMOTE_OFFICE_AGENTS_PATH = '/agents';
+/** The remote hook script itself, so a machine can fetch the current one. */
+export const REMOTE_OFFICE_SCRIPT_PATH = '/remote-hook.py';
+/** Messages between chats SendMessage can't carry (another machine), under ~/.pixel-agents/. */
+export const SEND_DIR = 'send';
+export const MAILROOM_POLL_MS = 2_000;
+/** Who is in the office, under ~/.pixel-agents/ (for agents writing to send/). */
+export const AGENTS_LIST_FILE = 'agents.md';
+/** Who wrote each conclusion that came from another machine, in the conclusions folder. */
+export const CONCLUSIONS_AUTHORS_FILE = '.authors.json';
 
 // ── Memory bookshelf ──
 /** How often the memory files are counted (one book each on the bookshelves). */

@@ -87,6 +87,7 @@ async function main() {
     sourcesContent: false,
     platform: 'node',
     outfile: 'dist/extension.js',
+    loader: { '.py': 'text' },
     external: ['vscode'],
     define: versionDefine,
     logLevel: 'silent',

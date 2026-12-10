@@ -4,11 +4,15 @@ import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 
-import { OUTBOX_DIR } from '../../core/src/constants.js';
+import remoteHookScript from '../../scripts/remote-hook.py';
 import type { AgentRuntime } from '../../server/src/agentRuntime.js';
 import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import { addAdoptableProjectDir } from '../../server/src/fileWatcher.js';
+import { conclusionsDir, setConclusionAuthor } from './conclusionAuthors.js';
 import {
+  CONCLUSIONS_REPLY_SUFFIX,
+  REMOTE_CONCLUSION_FILE,
+  REMOTE_OFFICE_AGENTS_PATH,
   REMOTE_OFFICE_BODY_LIMIT_BYTES,
   REMOTE_OFFICE_CONFIG_FILE,
   REMOTE_OFFICE_CWD_PREFIX,
@@ -17,6 +21,7 @@ import {
   REMOTE_OFFICE_MAIL_PATH,
   REMOTE_OFFICE_MAX_MAIL,
   REMOTE_OFFICE_RESTORE_DELAY_MS,
+  REMOTE_OFFICE_SCRIPT_PATH,
   REMOTE_OUTBOX_FILE,
 } from './constants.js';
 
@@ -39,6 +44,12 @@ import {
  * - A message for a remote agent waits here (remote-mail.json) until that
  *   session's script fetches it (GET /mail?session=…), at its turn's end (the
  *   agent goes on with it) or when the user next types there. Fetched = gone.
+ *   An idle session gets it from the script's watcher there, which relays it
+ *   (a headless Claude Code session's SendMessage wakes the chat up).
+ * - Its ~/.pixel-agents/send/<topic>.md (a message to a chat here) and
+ *   conclusions/<topic>.md (on the meeting table here) come in the same way.
+ * - GET /agents: who is in the office (the watcher keeps agents.md there);
+ *   GET /remote-hook.py: the script itself, so a machine can update it.
  */
 
 interface RemoteSession {
@@ -84,7 +95,9 @@ function mailPath(): string {
 function readMail(): Record<string, string[]> {
   try {
     const box: unknown = JSON.parse(fs.readFileSync(mailPath(), 'utf8'));
-    return box && typeof box === 'object' && !Array.isArray(box) ? (box as Record<string, string[]>) : {};
+    return box && typeof box === 'object' && !Array.isArray(box)
+      ? (box as Record<string, string[]>)
+      : {};
   } catch {
     return {};
   }
@@ -117,6 +130,8 @@ const cwdFor = (host: string): string => {
 
 export class RemoteOffice {
   private server: http.Server | null = null;
+  /** Who is in the office, for GET /agents (the mailroom knows). */
+  agentList: (() => unknown[]) | null = null;
   private config: RemoteOfficeConfig = {};
 
   constructor(
@@ -135,7 +150,9 @@ export class RemoteOffice {
       const url = new URL(req.url ?? '/', 'http://remote-office');
       const isHook = req.method === 'POST' && url.pathname === REMOTE_OFFICE_HOOK_PATH;
       const isMail = req.method === 'GET' && url.pathname === REMOTE_OFFICE_MAIL_PATH;
-      if (!isHook && !isMail) {
+      const isAgents = req.method === 'GET' && url.pathname === REMOTE_OFFICE_AGENTS_PATH;
+      const isScript = req.method === 'GET' && url.pathname === REMOTE_OFFICE_SCRIPT_PATH;
+      if (!isHook && !isMail && !isAgents && !isScript) {
         res.writeHead(404).end();
         return;
       }
@@ -143,9 +160,23 @@ export class RemoteOffice {
         res.writeHead(401).end();
         return;
       }
+      if (isAgents) {
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ agents: this.agentList?.() ?? [] }));
+        return;
+      }
+      if (isScript) {
+        res
+          .writeHead(200, { 'Content-Type': 'text/x-python; charset=utf-8' })
+          .end(remoteHookScript);
+        return;
+      }
       if (isMail) {
         const messages = this.takeMail(url.searchParams.get('session') ?? '');
-        res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ messages }));
+        res
+          .writeHead(200, { 'Content-Type': 'application/json' })
+          .end(JSON.stringify({ messages }));
         return;
       }
       const chunks: Buffer[] = [];
@@ -216,22 +247,72 @@ export class RemoteOffice {
     this.label(sessionId, host, title || known?.title);
   }
 
-  /** A remote agent wrote a letter to its outbox: into this office's outbox. */
+  /** A remote agent wrote to its outbox, its send folder or a conclusion:
+   *  the same file here (a letter marked with who wrote it). */
   private takeLetter(sessionId: string, event: Record<string, unknown>): void {
-    if (event.hook_event_name !== 'PostToolUse' || event.tool_name !== 'Write') return;
-    const input = event.tool_input as { file_path?: unknown; content?: unknown } | undefined;
-    if (typeof input?.file_path !== 'string' || typeof input.content !== 'string') return;
-    const name = REMOTE_OUTBOX_FILE.exec(input.file_path.replace(/\\/g, '/'))?.[1];
-    if (!name || name.startsWith('.')) return;
-    const dir = path.join(os.homedir(), '.pixel-agents', OUTBOX_DIR);
+    if (event.hook_event_name !== 'PostToolUse') return;
+    const input = event.tool_input as
+      | {
+          file_path?: unknown;
+          content?: unknown;
+          old_string?: unknown;
+          new_string?: unknown;
+          replace_all?: unknown;
+        }
+      | undefined;
+    if (typeof input?.file_path !== 'string') return;
+    const where = input.file_path.replace(/\\/g, '/');
+    const conclusion = REMOTE_CONCLUSION_FILE.exec(where)?.[1];
+    if (conclusion) {
+      this.takeConclusion(sessionId, conclusion, event.tool_name, input);
+      return;
+    }
+    if (event.tool_name !== 'Write' || typeof input.content !== 'string') return;
+    const m = REMOTE_OUTBOX_FILE.exec(where);
+    if (!m || m[2].startsWith('.')) return;
+    const [, folder, name] = m;
+    const dir = path.join(os.homedir(), '.pixel-agents', folder);
     try {
       fs.mkdirSync(dir, { recursive: true });
-      // A topic already waiting keeps its letter: this one gets its own name
       let file = path.join(dir, name);
-      for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, name.replace(/\.md$/, `-${n}.md`));
+      for (let n = 2; fs.existsSync(file); n++)
+        file = path.join(dir, name.replace(/\.md$/, `-${n}.md`));
       fs.writeFileSync(file, `從：${sessionId}\n${input.content}`);
     } catch (e) {
       console.warn('[Pixel Agents] Remote office: could not take a letter', e);
+    }
+  }
+
+  /** A remote agent wrote (or edited) a conclusion: the copy here follows, and
+   *  remembers who wrote it, so the user's answer goes back to it. */
+  private takeConclusion(
+    sessionId: string,
+    name: string,
+    tool: unknown,
+    input: { content?: unknown; old_string?: unknown; new_string?: unknown; replace_all?: unknown },
+  ): void {
+    if (name.startsWith('.') || name.endsWith(CONCLUSIONS_REPLY_SUFFIX)) return;
+    const file = path.join(conclusionsDir(), name);
+    try {
+      fs.mkdirSync(conclusionsDir(), { recursive: true });
+      if (tool === 'Write' && typeof input.content === 'string') {
+        fs.writeFileSync(file, input.content);
+      } else if (
+        tool === 'Edit' &&
+        typeof input.old_string === 'string' &&
+        typeof input.new_string === 'string'
+      ) {
+        const before = fs.readFileSync(file, 'utf8');
+        const after = input.replace_all
+          ? before.split(input.old_string).join(input.new_string)
+          : before.replace(input.old_string, () => input.new_string as string);
+        fs.writeFileSync(file, after);
+      } else {
+        return;
+      }
+      setConclusionAuthor(name, sessionId);
+    } catch (e) {
+      console.warn('[Pixel Agents] Remote office: could not take a conclusion', e);
     }
   }
 

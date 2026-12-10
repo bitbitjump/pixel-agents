@@ -101,10 +101,7 @@ export async function deliverToChatTab(
   const file = path.join(dir, `${stamp}-${sessionId.slice(0, 8)}.md`);
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(
-      file,
-      `${text}\n`,
-    );
+    fs.writeFileSync(file, `${text}\n`);
   } catch (e) {
     console.warn('[Pixel Agents] Could not write the inbox file:', e);
     return null;
@@ -133,7 +130,10 @@ function otherChatsInView(title: string | undefined): string[] {
   const shown: string[] = [];
   for (const group of vscode.window.tabGroups.all) {
     const tab = group.activeTab;
-    if (tab?.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith(CLAUDE_CHAT_PANEL_VIEW_TYPE)) {
+    if (
+      tab?.input instanceof vscode.TabInputWebview &&
+      tab.input.viewType.endsWith(CLAUDE_CHAT_PANEL_VIEW_TYPE)
+    ) {
       shown.push(tab.label);
     }
   }
@@ -158,7 +158,8 @@ function sweepInbox(): void {
   for (const f of files) {
     try {
       const file = path.join(dir, f);
-      if (Date.now() - fs.statSync(file).mtimeMs > INBOX_MAX_AGE_MS) fs.rmSync(file, { force: true });
+      if (Date.now() - fs.statSync(file).mtimeMs > INBOX_MAX_AGE_MS)
+        fs.rmSync(file, { force: true });
     } catch {
       /* gone meanwhile */
     }

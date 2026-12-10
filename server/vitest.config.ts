@@ -6,6 +6,17 @@ process.env['ALLURE_LABEL_epic'] ??= 'server';
 const allureEnabled = Boolean(process.env['CI'] || process.env['ALLURE']);
 
 export default defineConfig({
+  // The remote office serves its hook script, bundled as text (esbuild's `.py` loader)
+  plugins: [
+    {
+      name: 'python-as-text',
+      transform(code: string, id: string) {
+        return id.endsWith('.py')
+          ? { code: `export default ${JSON.stringify(code)};`, map: null }
+          : null;
+      },
+    },
+  ],
   test: {
     globals: true,
     testTimeout: 10_000,

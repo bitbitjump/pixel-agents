@@ -37,6 +37,7 @@
 | 看得到在聊什麼 | SendMessage 的狀態帶上訊息第一行（`-> 名字: 內容`，最多 60 字），傳話的小人頭上顯示 12 秒，不用滑過去 | `claude.ts formatToolStatus`、`officeState.say`、`ToolOverlay` |
 | 傳話自動送出 | 給聊天分頁的訊息（回覆、交接、Copilot 回信）改由一個短暫的無頭 Claude（haiku，在 `~/.pixel-agents/relay/` 跑）用 SendMessage 送過去，閒著的聊天分頁會自己醒來，不用按 Enter；失敗才退回放輸入框 | `sessionRelay.ts`、`deliver()` |
 | 結論：要你處理的事、歸檔 | 結論通知和筆記本清單會列出「需要使用者決定或動手的事」；清單右邊的按鈕把結論收到 `conclusions/archive/`，清單最後可看已歸檔的、放回桌上 | `conclusions.ts needsUser`、`archive` |
+| 跨機自動討論（不靠 /remote-control） | ListAgents 列不到別台的聊天室時，寫 `~/.pixel-agents/send/<主題>.md`（第一行「給：名字」），辦公室自己送到，不用使用者按「集合」；別台寫的經遠端 hook 轉回來。名單在 `~/.pixel-agents/agents.md`（別台由 watcher 從 `GET /agents` 抄一份）。別台寫的結論（Write／Edit）也會出現在這台的筆記本，並記下作者（`conclusions/.authors.json`），你的回覆就寄回給它。別台的 `remote-hook.py --watch`（hook 自己會啟動）每 5 秒替閒著的聊天室收信，用無頭 Claude 的 SendMessage 叫醒它。新版腳本：`GET /remote-hook.py` | `mailroom.ts`、`remoteOffice.ts`、`conclusionAuthors.ts`、`scripts/remote-hook.py` |
 | 傳話時去會議桌 | 會議桌＝沒放電腦、周圍椅子最多的桌子，椅子算「件數」（一張雙人沙發算一件，客廳不會贏過會議室）。拖小人傳話或外送箱集合後，伺服器送 `agentsTalk {ids, waitFor}`，大家走到會議桌坐下；waitFor 裡每一位都「開始回覆又結束」才散會，最多 10 分鐘。沒有會議桌就不走 | `officeState.startTalk/updateTalks` |
 | 佈置時右鍵拖畫面 | 編輯模式下選家具／放家具／拿著家具時，右鍵拖曳＝平移畫面；右鍵點一下（沒拖）照舊：放下手上的家具／取消放置。畫地板、牆、地毯、區域、橡皮擦時右鍵仍是擦除 | `OfficeCanvas.erasesOnRightClick` |
 | 修：閒著坐位子流汗 | hook 模式下，JSONL 輪詢晚於 Stop hook 讀到最後的 tool_use 時不再把小人設回工作中；背景子代理的 toolStart 不讓主角變工作中 | `server/src/transcriptParser.ts`、`useExtensionMessages.ts` |

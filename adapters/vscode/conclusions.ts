@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import type { AgentStateStore } from '../../server/src/agentStateStore.js';
+import { conclusionAuthor } from './conclusionAuthors.js';
 import {
   CONCLUSIONS_ARCHIVE_DIR,
   CONCLUSIONS_DIR,
@@ -217,7 +218,12 @@ export class Conclusions {
       return;
     }
     // Nobody waits any more (the chat was restarted): hand it to the one that wrote it
-    const author = agentThatWrote(this.store, path.join(dir(), name));
+    // Written on another machine: the remote office remembered by whom
+    const remote = conclusionAuthor(name);
+    const author =
+      (remote
+        ? [...this.store.entries()].find(([, a]) => a.sessionId === remote)?.[0]
+        : undefined) ?? agentThatWrote(this.store, path.join(dir(), name));
     if (author === undefined) {
       void vscode.window.showWarningMessage(
         `已存下回覆，但沒有聊天室在等，也找不到是誰寫了「${topic}」。到發起討論的聊天室說一句「看回覆：${topic}」。`,

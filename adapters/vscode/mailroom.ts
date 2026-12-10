@@ -1,0 +1,155 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import * as vscode from 'vscode';
+
+import type { AgentStateStore } from '../../server/src/agentStateStore.js';
+import { AGENTS_LIST_FILE, MAILROOM_POLL_MS, SEND_DIR } from './constants.js';
+import { agentThatWrote } from './fileAuthor.js';
+import type { Delivery } from './outbox.js';
+
+/** The line naming who a message is for: "給：A、B" (or "To: A, B"). */
+const TO_LINE = /^\s*(?:給|to)\s*[:：]\s*(.+)$/i;
+const NAME_SEPARATORS = /[、,，;；]+/;
+/** The line the remote office adds: who wrote it, "從：<session id>". */
+const FROM_LINE = /^\s*(?:從|from)\s*[:：]\s*(.+)$/i;
+/** A file still being written is left for the next round. */
+const SETTLE_MS = 1000;
+
+export function sendDir(): string {
+  return path.join(os.homedir(), '.pixel-agents', SEND_DIR);
+}
+
+/**
+ * The mailroom: messages between chats that SendMessage cannot carry (one of
+ * them is on another machine). An agent writes ~/.pixel-agents/send/<topic>.md,
+ * first line "給：<name>", and the rest is the message; a remote agent's file
+ * comes in through the remote office. Unlike the outbox (the user reads and
+ * gathers), these go out by themselves: the user started the discussion.
+ * Each one named gets it with who sent it and how to answer the same way.
+ * It also keeps ~/.pixel-agents/agents.md: who is in the office, and where.
+ */
+export class Mailroom {
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private listed = '';
+
+  constructor(
+    private readonly store: AgentStateStore,
+    private readonly deliver: (id: number, text: string) => Promise<Delivery>,
+    private readonly named: (name: string) => number | undefined,
+    private readonly session: (id: number) => string,
+  ) {}
+
+  start(): void {
+    fs.mkdirSync(sendDir(), { recursive: true });
+    this.timer = setInterval(() => void this.poll(), MAILROOM_POLL_MS);
+  }
+
+  dispose(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Everyone in the office: their name (what "給：" takes), machine and state. */
+  agents(): Array<{ name: string; host?: string; status: string }> {
+    return [...this.store.entries()]
+      .filter(([id]) => id > 0)
+      .map(([id, a]) => ({
+        name: this.session(id),
+        host: a.remoteHost,
+        status: a.turnActive ? '忙' : '閒',
+      }));
+  }
+
+  private busy = false;
+  private async poll(): Promise<void> {
+    this.writeList();
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      for (const name of fs.readdirSync(sendDir())) {
+        if (!name.endsWith('.md') || name.startsWith('.')) continue;
+        const file = path.join(sendDir(), name);
+        if (Date.now() - fs.statSync(file).mtimeMs < SETTLE_MS) continue;
+        await this.handOver(file, name.replace(/\.md$/, ''));
+      }
+    } catch {
+      // the folder went away: made again next start
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private async handOver(file: string, topic: string): Promise<void> {
+    let lines: string[];
+    try {
+      lines = fs.readFileSync(file, 'utf8').split('\n');
+      fs.rmSync(file, { force: true }); // read once: a failed hand-over is told, not retried
+    } catch {
+      return;
+    }
+    const fromAt = lines.findIndex((l) => FROM_LINE.test(l));
+    const fromSession = fromAt >= 0 ? FROM_LINE.exec(lines[fromAt])![1].trim() : undefined;
+    if (fromAt >= 0) lines.splice(fromAt, 1);
+    const fromId = fromSession
+      ? [...this.store.entries()].find(([, a]) => a.sessionId === fromSession)?.[0]
+      : agentThatWrote(this.store, file);
+    const toAt = lines.findIndex((l) => TO_LINE.test(l));
+    const names =
+      toAt >= 0
+        ? TO_LINE.exec(lines[toAt])![1]
+            .split(NAME_SEPARATORS)
+            .map((n) => n.trim())
+        : [];
+    if (toAt >= 0) lines.splice(toAt, 1);
+    const body = lines.join('\n').trim();
+    const from = fromId !== undefined ? this.store.get(fromId) : undefined;
+    const fromName = fromId !== undefined ? this.session(fromId) : '不知道是誰';
+    const where = from?.remoteHost ? `（在 ${from.remoteHost} 上）` : '';
+    const missing: string[] = [];
+    const reached: number[] = [];
+    for (const n of names.filter(Boolean)) {
+      const id = this.named(n);
+      if (id === undefined || id === fromId) {
+        missing.push(n);
+        continue;
+      }
+      const text =
+        `[傳話｜來自「${fromName}」${where}｜${topic}]\n${body}\n\n` +
+        `要回話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：${fromName}」，下面寫內容，辦公室會自己送到。`;
+      await this.deliver(id, text);
+      reached.push(id);
+    }
+    if (reached.length && fromId !== undefined) {
+      this.store.broadcast({ type: 'agentsTalk', ids: [fromId, ...reached], waitFor: reached });
+    }
+    if (missing.length || names.length === 0) {
+      void vscode.window.showWarningMessage(
+        `「${fromName}」的傳話「${topic}」` +
+          (names.length === 0
+            ? '沒寫要給誰（第一行「給：名字」）。'
+            : `找不到：${missing.join('、')}。`) +
+          `名字要跟 ~/.pixel-agents/${AGENTS_LIST_FILE} 裡的一樣。`,
+      );
+    }
+  }
+
+  /** ~/.pixel-agents/agents.md, rewritten when someone comes, goes or changes state. */
+  private writeList(): void {
+    const lines = [
+      '# 辦公室裡的聊天室',
+      '',
+      '跟 ListAgents 列不到的（在別台電腦）傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。',
+      '',
+      ...this.agents().map((a) => `- ${a.name}（${a.host ?? '這台'}，${a.status}）`),
+    ];
+    const text = `${lines.join('\n')}\n`;
+    if (text === this.listed) return;
+    this.listed = text;
+    try {
+      fs.writeFileSync(path.join(os.homedir(), '.pixel-agents', AGENTS_LIST_FILE), text);
+    } catch {
+      // next round
+    }
+  }
+}

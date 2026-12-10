@@ -112,7 +112,9 @@ export class Outbox {
       .map((f) => this.read(f))
       .filter((c): c is Call => c !== null);
     if (calls.length === 0) {
-      void vscode.window.showInformationMessage('會議桌沒有人，外送箱也是空的。把小人拖到會議桌就能開會。');
+      void vscode.window.showInformationMessage(
+        '會議桌沒有人，外送箱也是空的。把小人拖到會議桌就能開會。',
+      );
       return;
     }
     const call =
@@ -120,7 +122,11 @@ export class Outbox {
         ? calls[0]
         : (
             await vscode.window.showQuickPick(
-              calls.map((c) => ({ label: c.topic, description: `${this.fromName(c)} → ${this.names(c.toIds)}`, c })),
+              calls.map((c) => ({
+                label: c.topic,
+                description: `${this.fromName(c)} → ${this.names(c.toIds)}`,
+                c,
+              })),
               { placeHolder: '要看哪一則？' },
             )
           )?.c;
@@ -165,7 +171,9 @@ export class Outbox {
         .map((o) => {
           const a = this.store.get(o);
           const name = `「${this.nameOf(o)}」`;
-          return a?.remoteHost ? `${name}（在 ${a.remoteHost} 上，紀錄不在這台）` : `${name}（對話紀錄：${a?.jsonlFile}）`;
+          return a?.remoteHost
+            ? `${name}（在 ${a.remoteHost} 上，紀錄不在這台）`
+            : `${name}（對話紀錄：${a?.jsonlFile}）`;
         });
       const text =
         `[會議桌] ${this.fromName(call)}想跟大家說（主題：${call.topic}）：\n\n${call.message}\n\n` +
@@ -203,7 +211,9 @@ export class Outbox {
     const toAt = lines.findIndex((l) => TO_LINE.test(l));
     const names =
       toAt >= 0
-        ? TO_LINE.exec(lines[toAt])![1].split(NAME_SEPARATORS).map((n) => n.trim().replace(/^「|」$/g, ''))
+        ? TO_LINE.exec(lines[toAt])![1]
+            .split(NAME_SEPARATORS)
+            .map((n) => n.trim().replace(/^「|」$/g, ''))
         : [topic]; // no "給：" line: the file is named after the one chat it's for
     const fromAt = lines.findIndex((l) => FROM_LINE.test(l));
     const message = lines

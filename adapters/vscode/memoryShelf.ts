@@ -42,7 +42,9 @@ export class MemoryShelf {
     const dirs = this.memoryDirs();
     // One book: open it, if it really is one of the memory files
     if (file) {
-      const ok = dirs.some((d) => path.dirname(file) === d && memoryFiles(d).includes(path.basename(file)));
+      const ok = dirs.some(
+        (d) => path.dirname(file) === d && memoryFiles(d).includes(path.basename(file)),
+      );
       if (ok) {
         await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
         return;
@@ -89,7 +91,9 @@ export class MemoryShelf {
 /** The memory files in a memory folder (its index left out). */
 function memoryFiles(dir: string): string[] {
   try {
-    return fs.readdirSync(dir).filter((f) => f.endsWith('.md') && f !== MEMORY_INDEX_FILE)
+    return fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.md') && f !== MEMORY_INDEX_FILE)
       .sort();
   } catch {
     return [];

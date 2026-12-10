@@ -102,6 +102,7 @@ import {
 } from './constants.js';
 import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
+import { Mailroom } from './mailroom.js';
 import { MemoryShelf } from './memoryShelf.js';
 import { Notebook } from './notebook.js';
 import { type Delivery, Outbox, replyHow } from './outbox.js';
@@ -141,6 +142,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private copilotWindow: CopilotWindow | null = null;
   /** Agents talking to other chats (outbox.ts). */
   private outbox: Outbox | null = null;
+  /** Messages between chats on different machines (send/), handed over by themselves. */
+  private mailroom: Mailroom | null = null;
 
   // Global session scanning dismissal tracking
   private globalDismissedFiles = new Set<string>();
@@ -252,6 +255,14 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.copilotWindow.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
     this.outbox.start();
+    this.mailroom = new Mailroom(
+      this.store,
+      (id, text) => this.deliver(id, text),
+      (name) => this.agentNamed(name),
+      (id) => this.addressOf(id),
+    );
+    this.mailroom.start();
+    if (this.remoteOffice) this.remoteOffice.agentList = () => this.mailroom?.agents() ?? [];
     this.conclusions = new Conclusions(this.store, this.notebook, async (id, text) => {
       const how = await this.deliver(id, text);
       const agent = this.store.get(id);
@@ -338,9 +349,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (!host || others.length === 0) return;
     const hostName = host.title ?? `Agent ${hostId}`;
     // The name SendMessage takes: the session's name, which may not be its title
-    const address = (o: { id: number; agent: { title?: string; sessionId?: string } }) =>
-      (o.agent.sessionId && liveSessionName(o.agent.sessionId)) || o.agent.title || `Agent ${o.id}`;
-    const names = others.map(address);
+    const names = others.map((o) => this.addressOf(o.id));
     const topic = (
       await vscode.window.showInputBox({
         title: `討論：「${hostName}」和${names.map((n) => `「${n}」`).join('、')}`,
@@ -358,7 +367,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       '照 ~/.claude/CLAUDE.md「跟其他聊天室討論」的做法：用 ListAgents 確認對方、用 SendMessage 直接來回，' +
       '談出結論就寫 ~/.pixel-agents/conclusions/<主題>.md，告訴對方「已結案」，再在背景等使用者回覆。' +
       (remote
-        ? '有人在別台電腦上：ListAgents 列不到的話，請使用者在兩邊的聊天室都打 /remote-control。'
+        ? '有人在別台電腦上，ListAgents 列不到：跟他傳話就寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，' +
+          '下面寫內容，辦公室會自己送到、對方也用同樣方法回你（名單在 ~/.pixel-agents/agents.md）。結論檔照樣寫。'
         : '');
     const how = await this.deliver(hostId, text);
     this.store.broadcast({
@@ -394,6 +404,17 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (toId === undefined || toId === msg.id) return;
     this.store.broadcast({ type: 'agentsTalk', ids: [msg.id, toId], waitFor: [msg.id, toId] });
   };
+
+  /** What an agent goes by when others message it: its session's name (what
+   *  SendMessage takes, which may not be its title), else its title. */
+  private addressOf(id: number): string {
+    const agent = this.store.get(id);
+    return (
+      (agent?.sessionId && !agent.remoteHost && liveSessionName(agent.sessionId)) ||
+      agent?.title ||
+      `Agent ${id}`
+    );
+  }
 
   /** The agent a session name means: its chat's title (ListAgents' names are
    *  the titles, maybe with " [id]" after), else the start of its session id. */
@@ -1613,6 +1634,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.whiteboard?.dispose();
     this.copilotWindow?.dispose();
     this.outbox?.dispose();
+    this.mailroom?.dispose();
     this.conclusions?.dispose();
     this.store.off('broadcast', this.onSendMessage);
     this.store.off('broadcast', this.onInboxStatus);

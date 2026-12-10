@@ -125,13 +125,20 @@ export class CopilotWindow {
       `[窗戶] Copilot 回覆了你貼在白板的「${title}」，讀完再接著做：\n\n${body}`,
     );
     this.discard(title); // the agent's message carries the reply now
-    if (how === 'sent' || how === 'relayed') void vscode.window.showInformationMessage(`已交給「${name}」。`);
+    if (how === 'sent' || how === 'relayed')
+      void vscode.window.showInformationMessage(`已交給「${name}」。`);
     else if (how === 'mailed') {
-      void vscode.window.showInformationMessage(`已放進「${name}」的遠端信箱，它做完這輪或你在那邊說一句話時會讀到。`);
+      void vscode.window.showInformationMessage(
+        `已放進「${name}」的遠端信箱，它做完這輪或你在那邊說一句話時會讀到。`,
+      );
     } else if (how === 'input') {
-      void vscode.window.showInformationMessage(`已放進「${name}」聊天室的輸入框，到那裡按 Enter 送出。`);
+      void vscode.window.showInformationMessage(
+        `已放進「${name}」聊天室的輸入框，到那裡按 Enter 送出。`,
+      );
     } else {
-      void vscode.window.showInformationMessage(`回覆已複製到剪貼簿，請到「${name}」的聊天室貼上送出。`);
+      void vscode.window.showInformationMessage(
+        `回覆已複製到剪貼簿，請到「${name}」的聊天室貼上送出。`,
+      );
     }
   }
 

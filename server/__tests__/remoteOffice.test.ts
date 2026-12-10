@@ -91,7 +91,12 @@ describe('RemoteOffice', () => {
     expect(agent?.title).toBe('邊緣推論服務');
     expect(titles).toContain('邊緣推論服務');
 
-    await post({ hook_event_name: 'SessionEnd', session_id: SID, reason: 'exit', pixel_host: 'edge36' });
+    await post({
+      hook_event_name: 'SessionEnd',
+      session_id: SID,
+      reason: 'exit',
+      pixel_host: 'edge36',
+    });
     await new Promise((r) => setTimeout(r, 100));
     expect([...store.values()].some((a) => a.sessionId === SID)).toBe(true);
 
@@ -119,7 +124,10 @@ describe('RemoteOffice', () => {
       session_id: SID,
       pixel_host: 'edge36',
       tool_name: 'Write',
-      tool_input: { file_path: '/home/edge/.pixel-agents/outbox/對一下.md', content: '給：本機\n你好' },
+      tool_input: {
+        file_path: '/home/edge/.pixel-agents/outbox/對一下.md',
+        content: '給：本機\n你好',
+      },
     });
     const letter = path.join(dir, 'outbox', '對一下.md');
     await until(() => fs.existsSync(letter));
@@ -127,9 +135,63 @@ describe('RemoteOffice', () => {
 
     expect(office.mail(SID, '收到請回')).toBe(true);
     const mail = async (token = TOKEN) =>
-      fetch(`http://127.0.0.1:${PORT}/mail?session=${SID}`, { headers: { Authorization: `Bearer ${token}` } });
+      fetch(`http://127.0.0.1:${PORT}/mail?session=${SID}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
     expect((await mail('wrong')).status).toBe(401);
     expect(await (await mail()).json()).toEqual({ messages: ['收到請回'] });
     expect(await (await mail()).json()).toEqual({ messages: [] }); // fetched = gone
+  });
+
+  it('takes send letters and conclusions, remembers who wrote them, lists the office and serves the script', async () => {
+    const dir = path.join(os.homedir(), '.pixel-agents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'remote-office.json'),
+      JSON.stringify({ enabled: true, host: '127.0.0.1', port: PORT, token: TOKEN }),
+    );
+    const store = new AgentStateStore();
+    store.setAdapter(adapter());
+    runtime = new AgentRuntime(store, claudeProvider);
+    office = new RemoteOffice(runtime, store);
+    office.agentList = () => [{ name: '本機', status: '閒' }];
+    office.start();
+    await new Promise((r) => setTimeout(r, 100));
+    const base = { hook_event_name: 'PostToolUse', session_id: SID, pixel_host: 'edge36' };
+
+    await post({
+      ...base,
+      tool_name: 'Write',
+      tool_input: { file_path: '/home/edge/.pixel-agents/send/問.md', content: '給：本機\n欄位？' },
+    });
+    const sent = path.join(dir, 'send', '問.md');
+    await until(() => fs.existsSync(sent));
+    expect(fs.readFileSync(sent, 'utf8')).toBe(`從：${SID}\n給：本機\n欄位？`);
+
+    const file = '/home/edge/.pixel-agents/conclusions/欄位.md';
+    await post({
+      ...base,
+      tool_name: 'Write',
+      tool_input: { file_path: file, content: '# 欄位\n- 一樣\n' },
+    });
+    const here = path.join(dir, 'conclusions', '欄位.md');
+    await until(() => fs.existsSync(here));
+    await post({
+      ...base,
+      tool_name: 'Edit',
+      tool_input: { file_path: file, old_string: '一樣', new_string: '不一樣' },
+    });
+    await until(() => fs.readFileSync(here, 'utf8').includes('不一樣'));
+    expect(fs.readFileSync(here, 'utf8')).toBe('# 欄位\n- 不一樣\n');
+    expect(
+      JSON.parse(fs.readFileSync(path.join(dir, 'conclusions', '.authors.json'), 'utf8')),
+    ).toEqual({ '欄位.md': SID });
+
+    const get = (p: string) =>
+      fetch(`http://127.0.0.1:${PORT}${p}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    expect(await (await get('/agents')).json()).toEqual({
+      agents: [{ name: '本機', status: '閒' }],
+    });
+    expect(await (await get('/remote-hook.py')).text()).toContain('def watch()');
   });
 });
