@@ -119,6 +119,9 @@ export interface PlacedFurniture {
   row: number;
   /** Optional color override for furniture */
   color?: ColorValue;
+  /** Small items on a desk, moved off the tile grid by a few pixels (arrow keys
+   *  in the layout editor), so several fit on one desk tile where they look right. */
+  nudge?: { x: number; y: number };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -177,7 +180,8 @@ export interface Blinker {
 
 /** Why an agent left its seat: its memory (a bookshelf), you (the phone), or a
  *  compaction (a coffee). */
-export type ErrandKind = 'memory' | 'phone' | 'coffee' | 'whiteboard' | 'meeting' | 'window' | 'outbox';
+export type ErrandKind =
+  'memory' | 'phone' | 'coffee' | 'whiteboard' | 'meeting' | 'window' | 'outbox';
 
 /** Where an errand takes an agent: the tile, which way it faces there, the
  *  furniture it is for, and whether it sits (a sofa by the coffee) or stands. */

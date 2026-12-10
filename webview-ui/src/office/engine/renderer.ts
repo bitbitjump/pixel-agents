@@ -488,12 +488,20 @@ export function renderScene(
     const extras: Array<{ sprite: SpriteData; px: number; py: number }> = [];
     if (ch.hardHat) {
       const hatW = HARD_HAT_SPRITE[0].length;
-      extras.push({ sprite: HARD_HAT_SPRITE, px: Math.floor((width - hatW) / 2), py: top - HAT_SINK_PX });
+      extras.push({
+        sprite: HARD_HAT_SPRITE,
+        px: Math.floor((width - hatW) / 2),
+        py: top - HAT_SINK_PX,
+      });
     }
     if ((ch.stuckSec ?? 0) >= STUCK_SWEAT_SEC) {
       // A drop runs down beside the head, over and over
       const fall = Math.floor(performance.now() / 1000 / SWEAT_FRAME_SEC) % SWEAT_FALL_PX;
-      extras.push({ sprite: SWEAT_SPRITE, px: width - SWEAT_EAR_X_FROM_RIGHT_PX, py: top + 2 + fall });
+      extras.push({
+        sprite: SWEAT_SPRITE,
+        px: width - SWEAT_EAR_X_FROM_RIGHT_PX,
+        py: top + 2 + fall,
+      });
     }
     if (ch.onPhone) {
       extras.push({ sprite: RECEIVER_SPRITE, px: RECEIVER_EAR_X_PX, py: top + RECEIVER_EAR_Y_PX });

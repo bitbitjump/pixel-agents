@@ -371,6 +371,7 @@ function App() {
     editor.handleRedo,
     useCallback(() => setEditorTickForKeyboard((n) => n + 1), []),
     editor.handleToggleEditMode,
+    editor.handleNudgeSelected,
   );
 
   const handleCloseAgent = useCallback((id: number) => {

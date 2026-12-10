@@ -41,6 +41,7 @@
 | Copilot 小機器人 | 家具（Tech 分類，可旋轉，放桌上）：Copilot 對話紀錄裡開始用工具超過 60 秒沒做完 → 紅燈閃（多半在等你同意，另跳一次警告）；這輪安靜超過 90 秒 → 黃燈（做完了或在等你，點過就熄）；還在寫紀錄 → 綠燈；沒事 → 暗。點機器人＝打開 Copilot | `copilotWatch.ts`、`copilotState.ts`、`officeState.withCopilot`、`assets/furniture/COPILOT` |
 | 會議桌只用來談 | 在會議桌的小人一開始用「傳話以外」的工具（讀檔、改檔、跑指令…）就回電腦前；只在想／寫回覆或用 SendMessage、ListAgents 時留在桌邊。正在工作的不會被叫去會議桌 | `officeState.leaveMeetingToWork`、`TALK_TOOLS` |
 | 裝新版不用重新載入視窗 | `dist/extension.js` 只是載入器，本體在 `dist/impl.js`；載入器每 2 秒看 impl.js，裝了新版（檔案變了、停 3 秒）就收掉舊的、載入新的並接手原本的面板，只有辦公室面板重整，Claude Code 聊天室不受影響。遠端辦公室的固定 port 會重試到舊的放掉 | `extension.ts`、`main.ts`、`esbuild.js` |
+| 桌上小東西微調 | 佈置模式選取桌上的小東西（放得上桌面的那種），方向鍵一次挪 1 像素，最多離開原格 7 像素（存成 `nudge`），連按算一步復原。桌子疊在牆上的那格也能放小東西 | `editorActions.nudgeFurniture`、`canPlaceFurniture`、`useEditorKeyboard` |
 | 傳話時去會議桌 | 會議桌＝沒放電腦、周圍椅子最多的桌子，椅子算「件數」（一張雙人沙發算一件，客廳不會贏過會議室）。拖小人傳話或外送箱集合後，伺服器送 `agentsTalk {ids, waitFor}`，大家走到會議桌坐下；waitFor 裡每一位都「開始回覆又結束」才散會，最多 10 分鐘。沒有會議桌就不走 | `officeState.startTalk/updateTalks` |
 | 佈置時右鍵拖畫面 | 編輯模式下選家具／放家具／拿著家具時，右鍵拖曳＝平移畫面；右鍵點一下（沒拖）照舊：放下手上的家具／取消放置。畫地板、牆、地毯、區域、橡皮擦時右鍵仍是擦除 | `OfficeCanvas.erasesOnRightClick` |
 | 修：閒著坐位子流汗 | hook 模式下，JSONL 輪詢晚於 Stop hook 讀到最後的 tool_use 時不再把小人設回工作中；背景子代理的 toolStart 不讓主角變工作中 | `server/src/transcriptParser.ts`、`useExtensionMessages.ts` |

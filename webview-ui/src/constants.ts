@@ -1012,3 +1012,6 @@ export const COPILOT_BLINK_SEC = 0.6;
 
 /** Tools that ARE the talking (messaging other sessions): an agent using them may sit at the meeting table. */
 export const TALK_TOOLS: ReadonlySet<string> = new Set(['SendMessage', 'ListAgents']);
+
+/** How far (pixels) a small item on a desk can be nudged off its tile with the arrow keys. */
+export const NUDGE_MAX_PX = 7;

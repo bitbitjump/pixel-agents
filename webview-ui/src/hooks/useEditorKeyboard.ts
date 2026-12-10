@@ -4,6 +4,14 @@ import { KEY_CARPET_PICK } from '../constants.js';
 import type { EditorState } from '../office/editor/editorState.js';
 import { EditTool } from '../office/types.js';
 
+/** Arrow keys nudge a selected small item on a desk by a pixel. */
+const NUDGE_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 export function useEditorKeyboard(
   isEditMode: boolean,
   editorState: EditorState,
@@ -14,6 +22,7 @@ export function useEditorKeyboard(
   onRedo: () => void,
   onEditorTick: () => void,
   onCloseEditMode: () => void,
+  onNudgeSelected?: (dx: number, dy: number) => boolean,
 ): void {
   useEffect(() => {
     if (!isEditMode) return;
@@ -68,6 +77,9 @@ export function useEditorKeyboard(
         if (editorState.selectedFurnitureUid) {
           onDeleteSelected();
         }
+      } else if (e.key in NUDGE_KEYS && editorState.selectedFurnitureUid && onNudgeSelected) {
+        const [dx, dy] = NUDGE_KEYS[e.key];
+        if (onNudgeSelected(dx, dy)) e.preventDefault();
       } else if (e.key === 'r' || e.key === 'R') {
         onRotateSelected();
       } else if (e.key === 't' || e.key === 'T') {
@@ -103,5 +115,6 @@ export function useEditorKeyboard(
     onRedo,
     onEditorTick,
     onCloseEditMode,
+    onNudgeSelected,
   ]);
 }

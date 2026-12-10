@@ -13,7 +13,11 @@ import assert from 'node:assert/strict';
 
 import { beforeAll, describe, test } from 'vitest';
 
-import { rotateFurniture } from '../src/office/editor/editorActions.js';
+import {
+  canPlaceFurniture,
+  nudgeFurniture,
+  rotateFurniture,
+} from '../src/office/editor/editorActions.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
 import type { OfficeLayout, PlacedFurniture } from '../src/office/types.js';
@@ -126,5 +130,34 @@ describe('rotateFurniture validates the whole desk group', () => {
       { uid: 'pc', type: 'PC_FRONT_OFF', col: 4, row: 10 },
     ]);
     assert.equal(rotateFurniture(layout, 'desk', 'cw'), layout);
+  });
+});
+
+describe('small items on desks', () => {
+  test("may stand on a desk's back row where it reaches over a wall; nothing else may", () => {
+    const layout = floorLayout(8, 8, [{ uid: 'desk', type: 'DESK_SIDE', col: 3, row: 1 }]);
+    layout.tiles[1 * 8 + 3] = TileType.WALL; // the desk's top row lies over the wall row
+    assert.equal(canPlaceFurniture(layout, 'COFFEE', 3, 1), true);
+    assert.equal(canPlaceFurniture(layout, 'WOODEN_CHAIR_FRONT', 3, 1), false);
+    layout.tiles[1 * 8 + 5] = TileType.WALL; // a wall with no desk
+    assert.equal(canPlaceFurniture(layout, 'COFFEE', 5, 1), false);
+  });
+
+  test('nudged a pixel at a time, at most a few pixels off its tile; back to 0 = no nudge', () => {
+    let layout = floorLayout(8, 8, [
+      { uid: 'desk', type: 'DESK_FRONT', col: 1, row: 1 },
+      { uid: 'cup', type: 'COFFEE', col: 2, row: 2 },
+    ]);
+    layout = nudgeFurniture(layout, 'cup', 1, 0);
+    layout = nudgeFurniture(layout, 'cup', 0, -1);
+    assert.deepEqual(layout.furniture[1].nudge, { x: 1, y: -1 });
+    for (let i = 0; i < 20; i++) layout = nudgeFurniture(layout, 'cup', 1, 0);
+    assert.equal(layout.furniture[1].nudge?.x, 7);
+    const same = nudgeFurniture(layout, 'cup', 1, 0);
+    assert.equal(same, layout, 'at the limit: nothing changes');
+    for (let i = 0; i < 7; i++) layout = nudgeFurniture(layout, 'cup', -1, 0);
+    layout = nudgeFurniture(layout, 'cup', 0, 1);
+    assert.equal(layout.furniture[1].nudge, undefined);
+    assert.equal(nudgeFurniture(layout, 'desk', 1, 0), layout, 'only small surface items move');
   });
 });

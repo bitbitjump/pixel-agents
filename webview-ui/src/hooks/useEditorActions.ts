@@ -20,6 +20,7 @@ import {
   expandLayout,
   furnitureAt,
   isFloorTile,
+  nudgeFurniture,
   paintArea,
   paintCarpet,
   paintTile,
@@ -68,6 +69,7 @@ interface EditorActions extends Omit<FurnitureColorActions, 'pickColorAt'> {
   handleFurnitureTypeChange: (type: string) => void; // FurnitureType enum or asset ID
   handleDeleteSelected: () => void;
   handleRotateSelected: () => void;
+  handleNudgeSelected: (dx: number, dy: number) => boolean;
   handleToggleState: () => void;
   handleUndo: () => void;
   handleRedo: () => void;
@@ -436,6 +438,20 @@ export function useEditorActions(
     }
   }, [getOfficeState, editorState, applyEdit, bumpTick]);
 
+  /** Arrow keys: a selected small item on a desk moves a pixel (one undo step per item). */
+  const handleNudgeSelected = useCallback(
+    (dx: number, dy: number) => {
+      const uid = editorState.selectedFurnitureUid;
+      if (!uid) return false;
+      const os = getOfficeState();
+      const newLayout = nudgeFurniture(os.getLayout(), uid, dx, dy);
+      if (newLayout === os.getLayout()) return false;
+      commitLayout(newLayout, `nudge:${uid}`);
+      return true;
+    },
+    [getOfficeState, editorState, commitLayout],
+  );
+
   const handleToggleState = useCallback(() => {
     // Same precedence as rotate: a selected placed item wins over the catalog
     // type, so T works with the Furniture tab open.
@@ -768,6 +784,7 @@ export function useEditorActions(
     handleFurnitureTypeChange,
     handleDeleteSelected,
     handleRotateSelected,
+    handleNudgeSelected,
     handleToggleState,
     handleUndo,
     handleRedo,

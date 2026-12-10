@@ -103,9 +103,7 @@ export function updateCharacter(
   blockedTiles: Set<string>,
   /** A free seat with no computer for an idle agent to rest on, with the path
    *  there (OfficeState.loungeSpot), or null when there is none. */
-  findLounge?: (
-    ch: Character,
-  ) => { seat: Seat; path: Array<{ col: number; row: number }> } | null,
+  findLounge?: (ch: Character) => { seat: Seat; path: Array<{ col: number; row: number }> } | null,
 ): void {
   ch.frameTimer += dt;
 
@@ -478,9 +476,11 @@ export function getCharacterSprite(ch: Character, sprites: CharacterSprites): Sp
         // At the bookshelf it reads (or puts a book back); at the letter tray and
         // the window it reads its letter; at the whiteboard it writes; elsewhere it just stands
         if (errand.kind === 'whiteboard') return sprites.typing[ch.dir][ch.frame % 2];
-        if (errand.kind === 'outbox' || errand.kind === 'window') return sprites.reading[ch.dir][ch.frame % 2];
+        if (errand.kind === 'outbox' || errand.kind === 'window')
+          return sprites.reading[ch.dir][ch.frame % 2];
         if (errand.kind !== 'memory') return sprites.walk[ch.dir][1];
-        if (!ch.isActive || isReadingTool(ch.currentTool)) return sprites.reading[ch.dir][ch.frame % 2];
+        if (!ch.isActive || isReadingTool(ch.currentTool))
+          return sprites.reading[ch.dir][ch.frame % 2];
         return sprites.typing[ch.dir][ch.frame % 2];
       }
       // Resting in its chair (a turn over, or back from wandering). Helpers have no

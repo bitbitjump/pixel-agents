@@ -1,4 +1,8 @@
-import { BIRD_COLORS as B, WINDOW_BIRD_CYCLE_SEC, WINDOW_BIRD_STEPS_PER_SEC } from '../../constants.js';
+import {
+  BIRD_COLORS as B,
+  WINDOW_BIRD_CYCLE_SEC,
+  WINDOW_BIRD_STEPS_PER_SEC,
+} from '../../constants.js';
 import type { SpriteData } from '../types.js';
 
 /**
@@ -19,10 +23,26 @@ const SPARROW_PECK = grid(['......', '...hh.', 'bbbhho', '.bwwbe', '..f.f.'], SP
 const FLY_UP = grid(['k...k', '.k.k.', '..k..'], { k: B.sky });
 const FLY_DOWN = grid(['.....', '.kkk.', 'k.k.k'], { k: B.sky });
 
-const PIGEON = { b: B.pigeon, h: B.pigeonHead, g: B.pigeonWing, o: B.beak, f: B.feet, e: B.eye, l: B.letter, m: B.letterEdge, s: B.seal };
+const PIGEON = {
+  b: B.pigeon,
+  h: B.pigeonHead,
+  g: B.pigeonWing,
+  o: B.beak,
+  f: B.feet,
+  e: B.eye,
+  l: B.letter,
+  m: B.letterEdge,
+  s: B.seal,
+};
 // Facing left, a letter in its beak
-const PIGEON_SIT = grid(['..hh....', 'mlhe....', 'lslbbbb.', 'mm.bggbb', '...bbbb.', '....f.f.'], PIGEON);
-const PIGEON_BOB = grid(['........', 'mlhh....', 'lslebbb.', 'mm.bggbb', '...bbbb.', '....f.f.'], PIGEON);
+const PIGEON_SIT = grid(
+  ['..hh....', 'mlhe....', 'lslbbbb.', 'mm.bggbb', '...bbbb.', '....f.f.'],
+  PIGEON,
+);
+const PIGEON_BOB = grid(
+  ['........', 'mlhh....', 'lslebbb.', 'mm.bggbb', '...bbbb.', '....f.f.'],
+  PIGEON,
+);
 
 /** Where the glass is: a bird in flight is seen only through it. */
 const GLASS = { x0: 6, x1: 25, y0: 5, y1: 23 };
@@ -48,7 +68,8 @@ export interface WindowLook {
 const SPARROW_SIT_LEFT = flip(SPARROW_SIT);
 const SPARROW_PECK_LEFT = flip(SPARROW_PECK);
 
-const lerp = (a: number, b: number, t: number) => Math.round(a + (b - a) * Math.max(0, Math.min(1, t)));
+const lerp = (a: number, b: number, t: number) =>
+  Math.round(a + (b - a) * Math.max(0, Math.min(1, t)));
 
 /** The window's look at a moment: `sec` is any running clock, `mail` = a reply waits. */
 export function windowLook(sec: number, mail: boolean): WindowLook {
@@ -63,7 +84,12 @@ export function windowLook(sec: number, mail: boolean): WindowLook {
   const [a, b] = SPARROW_SPOTS;
   if (t < 9) {
     const peck = (t >= 5 && t < 6.5 && Math.floor(t * 3) % 2 === 0) || (t >= 2 && t < 2.4);
-    sparrow = { x: a, y: sitY, sprite: peck ? SPARROW_PECK : SPARROW_SIT, pose: peck ? 'peck' : 'sit' };
+    sparrow = {
+      x: a,
+      y: sitY,
+      sprite: peck ? SPARROW_PECK : SPARROW_SIT,
+      pose: peck ? 'peck' : 'sit',
+    };
   } else if (t < 9.5) {
     sparrow = { x: lerp(a, b, (t - 9) / 0.5), y: sitY - 2, sprite: SPARROW_SIT, pose: 'sit' };
   } else if (t < 14) {
@@ -80,7 +106,12 @@ export function windowLook(sec: number, mail: boolean): WindowLook {
   } else if (t < 17) {
     // nobody
   } else if (t < 20) {
-    sky = { x: lerp(GLASS.x0 - 4, GLASS.x1, (t - 17) / 3), y: 8 + (Math.floor(t * 2) % 2), sprite: flap, pose: flapPose };
+    sky = {
+      x: lerp(GLASS.x0 - 4, GLASS.x1, (t - 17) / 3),
+      y: 8 + (Math.floor(t * 2) % 2),
+      sprite: flap,
+      pose: flapPose,
+    };
   } else if (t < 22) {
     const k = (t - 20) / 2;
     sky = { x: lerp(GLASS.x1, a, k), y: lerp(GLASS.y0, sitY, k), sprite: flap, pose: flapPose };

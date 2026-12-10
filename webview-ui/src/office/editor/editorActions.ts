@@ -1,5 +1,5 @@
 import type { ColorValue } from '../../components/ui/types.js';
-import { DEFAULT_NEUTRAL_COLOR } from '../../constants.js';
+import { DEFAULT_NEUTRAL_COLOR, NUDGE_MAX_PX } from '../../constants.js';
 import { getCatalogEntry, getRotatedType, getToggledType } from '../layout/furnitureCatalog.js';
 import { getPlacementBlockedTiles } from '../layout/layoutSerializer.js';
 import type {
@@ -395,6 +395,27 @@ function rotateRiderWithDesk(
  * it. Returns new layout (immutable). No-op unless the whole group fits in its
  * new orientation — the desk and every rider, on the grid and clear of others.
  */
+/** Move a small item on a desk a few pixels off its tile (arrow keys). Only
+ *  items that stand on surfaces; at most NUDGE_MAX_PX either way, so it still
+ *  reads as standing on its own tile. */
+export function nudgeFurniture(
+  layout: OfficeLayout,
+  uid: string,
+  dx: number,
+  dy: number,
+): OfficeLayout {
+  const item = layout.furniture.find((f) => f.uid === uid);
+  if (!item || !getCatalogEntry(item.type)?.canPlaceOnSurfaces) return layout;
+  const clamp = (v: number) => Math.max(-NUDGE_MAX_PX, Math.min(NUDGE_MAX_PX, v));
+  const x = clamp((item.nudge?.x ?? 0) + dx);
+  const y = clamp((item.nudge?.y ?? 0) + dy);
+  if (x === (item.nudge?.x ?? 0) && y === (item.nudge?.y ?? 0)) return layout;
+  const moved = { ...item };
+  if (x === 0 && y === 0) delete moved.nudge;
+  else moved.nudge = { x, y };
+  return { ...layout, furniture: layout.furniture.map((f) => (f.uid === uid ? moved : f)) };
+}
+
 export function rotateFurniture(
   layout: OfficeLayout,
   uid: string,
@@ -442,6 +463,19 @@ export function getWallPlacementRow(type: string, row: number): number {
  * `excluded` are the uids that don't count as obstacles — the item being moved,
  * or a desk together with its riders, which never block their own move.
  */
+function deskTilesOf(layout: OfficeLayout, excluded?: ReadonlySet<string>): Set<string> {
+  const tiles = new Set<string>();
+  for (const item of layout.furniture) {
+    if (excluded?.has(item.uid)) continue;
+    const e = getCatalogEntry(item.type);
+    if (!e?.isDesk) continue;
+    for (let dr = 0; dr < e.footprintH; dr++) {
+      for (let dc = 0; dc < e.footprintW; dc++) tiles.add(`${item.col + dc},${item.row + dr}`);
+    }
+  }
+  return tiles;
+}
+
 export function canPlaceFurniture(
   layout: OfficeLayout,
   type: string, // FurnitureType enum or asset ID
@@ -474,6 +508,10 @@ export function canPlaceFurniture(
     }
   }
 
+  // Desk tiles: an item that stands on surfaces may go on any of them, even
+  // where a desk's back row reaches over a wall
+  const surfaceTiles = entry.canPlaceOnSurfaces ? deskTilesOf(layout, excluded) : null;
+
   // Wall/VOID placement check (background rows skip this check)
   const bgRows = entry.backgroundTiles || 0;
   for (let dr = 0; dr < entry.footprintH; dr++) {
@@ -488,7 +526,8 @@ export function canPlaceFurniture(
         if (tileVal !== TileType.WALL) return false;
       } else {
         if (tileVal === TileType.VOID) return false; // Cannot place on VOID
-        if (tileVal === TileType.WALL) return false; // Normal items cannot overlap walls
+        if (tileVal === TileType.WALL && !surfaceTiles?.has(`${col + dc},${row + dr}`))
+          return false; // Normal items cannot overlap walls
       }
     }
   }

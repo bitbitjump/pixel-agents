@@ -1,4 +1,8 @@
-import { MEMORY_STATUS_WORD, OUTBOX_STATUS_WORD, WHITEBOARD_STATUS_WORD } from '../../../core/src/constants.js';
+import {
+  MEMORY_STATUS_WORD,
+  OUTBOX_STATUS_WORD,
+  WHITEBOARD_STATUS_WORD,
+} from '../../../core/src/constants.js';
 
 /** Map status prefixes back to tool names for animation selection */
 const STATUS_TO_TOOL: Record<string, string> = {

@@ -79,6 +79,9 @@ export interface PlacedFurniture {
   col: number;
   row: number;
   color?: ColorValue;
+  /** Small items on a desk, moved off the tile grid by a few pixels (arrow keys
+   *  in the layout editor), so several fit on one desk tile where they look right. */
+  nudge?: { x: number; y: number };
 }
 
 /** Floor color for a specific tile */
