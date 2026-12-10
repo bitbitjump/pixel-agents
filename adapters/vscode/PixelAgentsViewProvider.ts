@@ -100,6 +100,7 @@ import {
   LAYOUT_REVISION_KEY,
   SEND_MESSAGE_STATUS,
 } from './constants.js';
+import { CopilotWatch } from './copilotWatch.js';
 import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
 import { Mailroom } from './mailroom.js';
@@ -142,6 +143,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private copilotWindow: CopilotWindow | null = null;
   /** Agents talking to other chats (outbox.ts). */
   private outbox: Outbox | null = null;
+  /** Tells the user when Copilot waits for permission or has stopped. */
+  private copilotWatch: CopilotWatch | null = null;
   /** Messages between chats on different machines (send/), handed over by themselves. */
   private mailroom: Mailroom | null = null;
 
@@ -253,6 +256,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (id, text) => this.deliver(id, text),
     );
     this.copilotWindow.start();
+    this.copilotWatch = new CopilotWatch(path.join(userDir, 'workspaceStorage'));
+    this.copilotWatch.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
     this.outbox.start();
     this.mailroom = new Mailroom(
@@ -1634,6 +1639,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.whiteboard?.dispose();
     this.copilotWindow?.dispose();
     this.outbox?.dispose();
+    this.copilotWatch?.dispose();
     this.mailroom?.dispose();
     this.conclusions?.dispose();
     this.store.off('broadcast', this.onSendMessage);

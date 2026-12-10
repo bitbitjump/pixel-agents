@@ -125,6 +125,14 @@ export const CHAT_AGENT_MODE = 'agent';
 
 /** How often the window checks Copilot's chat transcripts for a finished reply. */
 export const COPILOT_POLL_MS = 3000;
+/** Copilot started a tool this long ago and never finished it: it likely waits for the user's OK. */
+export const COPILOT_STUCK_TOOL_SEC = 60;
+/** Copilot's turn went quiet this long ago: done (its last reply isn't written yet) or waiting. */
+export const COPILOT_IDLE_SEC = 90;
+/** A stop older than this no longer shows in the status bar. */
+export const COPILOT_STOPPED_SHOWN_SEC = 2 * 60 * 60;
+/** How much of Copilot's newest transcript is read for its state. */
+export const COPILOT_TAIL_BYTES = 64 * 1024;
 /** Copilot Chat's folder in a workspace's storage (its case varies by version). */
 export const COPILOT_CHAT_DIR = 'github.copilot-chat';
 export const COPILOT_TRANSCRIPTS_DIR = 'transcripts';
