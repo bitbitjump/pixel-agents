@@ -36,23 +36,26 @@ function buildTime(): number {
   }
 }
 
-/** The context the loaded copy sees: the real one, with its own subscriptions. */
+/** The context the loaded copy sees: the real one, with its own subscriptions.
+ *  (VS Code's context is frozen, so a Proxy over it may not change what any
+ *  property reads: the Proxy stands over an empty object and reads through.) */
 function contextFor(context: vscode.ExtensionContext): vscode.ExtensionContext {
   owned = [];
-  return new Proxy(context, {
-    get(target, prop) {
+  return new Proxy({} as vscode.ExtensionContext, {
+    get(_target, prop) {
       if (prop === 'subscriptions') return owned;
-      const value = Reflect.get(target, prop, target) as unknown;
+      const value = Reflect.get(context, prop, context) as unknown;
       return typeof value === 'function'
-        ? (value as (...a: unknown[]) => unknown).bind(target)
+        ? (value as (...a: unknown[]) => unknown).bind(context)
         : value;
     },
+    has: (_target, prop) => prop in context,
   });
 }
 
 function loadImpl(context: vscode.ExtensionContext): void {
   delete require.cache[IMPL];
-   
+
   const impl = require(IMPL) as {
     load: (c: vscode.ExtensionContext, v?: vscode.WebviewView) => Loaded;
   };
@@ -79,6 +82,7 @@ function unloadImpl(): void {
 
 /** A new build was installed: swap it in, keeping the panel. */
 function reload(context: vscode.ExtensionContext): void {
+  // An install replaces the files in place: only a finished, new build counts
   if (buildTime() === lastBuild || buildTime() === 0) return;
   unloadImpl();
   try {
@@ -93,7 +97,17 @@ function reload(context: vscode.ExtensionContext): void {
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  loadImpl(context);
+  // Watch first: if this build fails to load, the next one still gets in
+  fs.watchFile(IMPL, { interval: 2000 }, () => {
+    if (settle) clearTimeout(settle);
+    settle = setTimeout(() => reload(context), SELF_UPDATE_SETTLE_MS);
+  });
+  try {
+    loadImpl(context);
+  } catch (e) {
+    console.error('[Pixel Agents] Loading failed:', e);
+    void vscode.window.showErrorMessage(`Pixel Agents 載入失敗：${String(e)}`);
+  }
 
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(VIEW_ID, {
@@ -112,12 +126,6 @@ export function activate(context: vscode.ExtensionContext) {
       loaded?.exportDefaultLayout(),
     ),
   );
-
-  // An install replaces the files in place: wait until it is done writing
-  fs.watchFile(IMPL, { interval: 2000 }, () => {
-    if (settle) clearTimeout(settle);
-    settle = setTimeout(() => reload(context), SELF_UPDATE_SETTLE_MS);
-  });
 }
 
 export function deactivate() {
