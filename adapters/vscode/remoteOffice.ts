@@ -17,6 +17,8 @@ import {
   REMOTE_OFFICE_CONFIG_FILE,
   REMOTE_OFFICE_CWD_PREFIX,
   REMOTE_OFFICE_HOOK_PATH,
+  REMOTE_OFFICE_LISTEN_RETRIES,
+  REMOTE_OFFICE_LISTEN_RETRY_MS,
   REMOTE_OFFICE_MAIL_FILE,
   REMOTE_OFFICE_MAIL_PATH,
   REMOTE_OFFICE_MAX_MAIL,
@@ -130,6 +132,8 @@ const cwdFor = (host: string): string => {
 
 export class RemoteOffice {
   private server: http.Server | null = null;
+  /** The server, listening or still trying to. */
+  private listening: http.Server | null = null;
   /** Who is in the office, for GET /agents (the mailroom knows). */
   agentList: (() => unknown[]) | null = null;
   private config: RemoteOfficeConfig = {};
@@ -203,20 +207,30 @@ export class RemoteOffice {
         this.receive(event);
       });
     });
+    // The port may still be held a moment by the copy this one replaces (a new
+    // build swapped in): try again a few times
+    let tries = 0;
     server.on('error', (e: NodeJS.ErrnoException) => {
-      // Another VS Code window already runs the remote office: it gets the events.
+      if (e.code === 'EADDRINUSE' && tries++ < REMOTE_OFFICE_LISTEN_RETRIES) {
+        setTimeout(() => server.listen(config.port, config.host), REMOTE_OFFICE_LISTEN_RETRY_MS);
+        return;
+      }
       console.warn(`[Pixel Agents] Remote office: not listening (${e.code ?? e.message})`);
       this.server = null;
     });
-    server.listen(config.port, config.host, () => {
+    server.once('listening', () => {
       console.log(`[Pixel Agents] Remote office on http://${config.host}:${config.port}`);
       this.server = server;
       setTimeout(() => this.restoreSessions(), REMOTE_OFFICE_RESTORE_DELAY_MS);
     });
+    this.listening = server;
+    server.listen(config.port, config.host);
   }
 
   dispose(): void {
-    this.server?.close();
+    this.listening?.close();
+    this.listening?.closeAllConnections();
+    this.listening = null;
     this.server = null;
   }
 

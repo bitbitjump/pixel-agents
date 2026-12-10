@@ -1,52 +1,127 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { FileStateAdapter } from '../../server/src/fileStateAdapter.js';
 import {
   COMMAND_EXPORT_DEFAULT_LAYOUT,
   COMMAND_SHOW_PANEL,
-  CONFIG_KEY_AUTO_SHOW_PANEL,
+  SELF_UPDATE_SETTLE_MS,
   VIEW_ID,
 } from './constants.js';
-import { migrateVsCodeState } from './migrateVsCodeState.js';
-import { PixelAgentsViewProvider } from './PixelAgentsViewProvider.js';
+import type { Loaded } from './main.js';
 
-let providerInstance: PixelAgentsViewProvider | undefined;
+/**
+ * The loader. VS Code loads an extension's code once per window, so a new
+ * build would need a window reload — which also restarts every Claude Code
+ * chat in it. Instead this small part stays, and the extension proper
+ * (dist/impl.js, main.ts) is loaded from disk: when a new build lands there
+ * (an install over this one), the old copy is disposed and the new one takes
+ * over the office panel. Only the panel refreshes.
+ */
 
-export function activate(context: vscode.ExtensionContext) {
-  console.log(`[Pixel Agents] PIXEL_AGENTS_DEBUG=${process.env.PIXEL_AGENTS_DEBUG ?? 'not set'}`);
+const IMPL = path.join(__dirname, 'impl.js');
 
-  // Shared file-backed state adapter (VS Code namespace in ~/.pixel-agents/config.json).
-  const adapter = new FileStateAdapter({ namespace: 'vscode' });
+let loaded: Loaded | undefined;
+/** Disposables the loaded copy registered (its context.subscriptions). */
+let owned: vscode.Disposable[] = [];
+let view: vscode.WebviewView | undefined;
+let lastBuild = 0;
+let settle: ReturnType<typeof setTimeout> | undefined;
 
-  // One-time migration from legacy workspaceState/globalState. Idempotent; runs every
-  // activate. Warns until all keys are cleared (e.g. if a disk error blocks writes).
-  migrateVsCodeState(context, adapter);
-
-  const provider = new PixelAgentsViewProvider(context, adapter);
-  providerInstance = provider;
-
-  context.subscriptions.push(vscode.window.registerWebviewViewProvider(VIEW_ID, provider));
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand(COMMAND_SHOW_PANEL, () => {
-      vscode.commands.executeCommand(`${VIEW_ID}.focus`);
-    }),
-  );
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand(COMMAND_EXPORT_DEFAULT_LAYOUT, () => {
-      provider.exportDefaultLayout();
-    }),
-  );
-
-  // Auto-show panel: focus the Pixel Agents panel on startup if the user has
-  // opted in via the pixel-agents.autoShowPanel setting.
-  const config = vscode.workspace.getConfiguration();
-  if (config.get<boolean>(CONFIG_KEY_AUTO_SHOW_PANEL, false)) {
-    vscode.commands.executeCommand(`${VIEW_ID}.focus`);
+function buildTime(): number {
+  try {
+    return fs.statSync(IMPL).mtimeMs;
+  } catch {
+    return 0;
   }
 }
 
+/** The context the loaded copy sees: the real one, with its own subscriptions. */
+function contextFor(context: vscode.ExtensionContext): vscode.ExtensionContext {
+  owned = [];
+  return new Proxy(context, {
+    get(target, prop) {
+      if (prop === 'subscriptions') return owned;
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function'
+        ? (value as (...a: unknown[]) => unknown).bind(target)
+        : value;
+    },
+  });
+}
+
+function loadImpl(context: vscode.ExtensionContext): void {
+  delete require.cache[IMPL];
+   
+  const impl = require(IMPL) as {
+    load: (c: vscode.ExtensionContext, v?: vscode.WebviewView) => Loaded;
+  };
+  lastBuild = buildTime();
+  loaded = impl.load(contextFor(context), view);
+}
+
+function unloadImpl(): void {
+  try {
+    loaded?.dispose();
+  } catch (e) {
+    console.warn('[Pixel Agents] Disposing the old copy:', e);
+  }
+  for (const d of owned) {
+    try {
+      d.dispose();
+    } catch {
+      // already gone
+    }
+  }
+  owned = [];
+  loaded = undefined;
+}
+
+/** A new build was installed: swap it in, keeping the panel. */
+function reload(context: vscode.ExtensionContext): void {
+  if (buildTime() === lastBuild || buildTime() === 0) return;
+  unloadImpl();
+  try {
+    loadImpl(context);
+    void vscode.window.setStatusBarMessage(
+      '$(check) Pixel Agents 已更新（不用重新載入視窗）',
+      5000,
+    );
+  } catch (e) {
+    void vscode.window.showErrorMessage(`Pixel Agents 新版載入失敗，請重新載入視窗：${String(e)}`);
+  }
+}
+
+export function activate(context: vscode.ExtensionContext) {
+  loadImpl(context);
+
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider(VIEW_ID, {
+      resolveWebviewView(v) {
+        view = v;
+        v.onDidDispose(() => {
+          if (view === v) view = undefined;
+        });
+        loaded?.resolveWebviewView(v);
+      },
+    }),
+    vscode.commands.registerCommand(COMMAND_SHOW_PANEL, () => {
+      void vscode.commands.executeCommand(`${VIEW_ID}.focus`);
+    }),
+    vscode.commands.registerCommand(COMMAND_EXPORT_DEFAULT_LAYOUT, () =>
+      loaded?.exportDefaultLayout(),
+    ),
+  );
+
+  // An install replaces the files in place: wait until it is done writing
+  fs.watchFile(IMPL, { interval: 2000 }, () => {
+    if (settle) clearTimeout(settle);
+    settle = setTimeout(() => reload(context), SELF_UPDATE_SETTLE_MS);
+  });
+}
+
 export function deactivate() {
-  providerInstance?.dispose();
+  fs.unwatchFile(IMPL);
+  if (settle) clearTimeout(settle);
+  unloadImpl();
 }

@@ -42,6 +42,8 @@ export const CONFIG_KEY_AUTO_SPAWN_AGENT = 'pixel-agents.autoSpawnAgent';
 export const VIEW_ID = 'pixel-agents.panelView';
 export const COMMAND_SHOW_PANEL = 'pixel-agents.showPanel';
 export const COMMAND_EXPORT_DEFAULT_LAYOUT = 'pixel-agents.exportDefaultLayout';
+/** A new build seen on disk is loaded this long after its last change (the install is done). */
+export const SELF_UPDATE_SETTLE_MS = 3000;
 
 // ── Claude Code chat tabs ───────────────────────────────────
 /** Claude Code's command that opens (or brings forward) a session's chat tab. */
@@ -78,6 +80,9 @@ export const SEND_MESSAGE_STATUS = /^-> (.+?)(?:: (.*))?$/;
 // ── Remote office (agents from the user's other machines) ──
 export const REMOTE_OFFICE_CONFIG_FILE = 'remote-office.json';
 export const REMOTE_OFFICE_HOOK_PATH = '/hook';
+/** Its port may still be held by the copy a new build replaces: tries this often, this far apart. */
+export const REMOTE_OFFICE_LISTEN_RETRIES = 10;
+export const REMOTE_OFFICE_LISTEN_RETRY_MS = 1000;
 export const REMOTE_OFFICE_BODY_LIMIT_BYTES = 256 * 1024;
 /** Remote agents are filed under this pseudo-path + the machine's name. */
 export const REMOTE_OFFICE_CWD_PREFIX = '/remote/';

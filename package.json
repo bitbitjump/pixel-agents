@@ -37,6 +37,7 @@
     "LICENSE",
     "dist/cli.js",
     "dist/extension.js",
+    "dist/impl.js",
     "dist/hooks/claude-hook.js",
     "dist/hooks/claude-statusline.js",
     "dist/uninstall.js",
