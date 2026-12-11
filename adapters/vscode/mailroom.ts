@@ -108,6 +108,7 @@ export class Mailroom {
     const where = from?.remoteHost ? `（在 ${from.remoteHost} 上）` : '';
     const missing: string[] = [];
     const reached: number[] = [];
+    const unsent: string[] = [];
     for (const n of names.filter(Boolean)) {
       const id = this.named(n);
       if (id === undefined || id === fromId) {
@@ -117,11 +118,25 @@ export class Mailroom {
       const text =
         `[傳話｜來自「${fromName}」${where}｜${topic}]\n${body}\n\n` +
         `要回話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：${fromName}」，下面寫內容，辦公室會自己送到。`;
-      await this.deliver(id, text);
+      let how: Delivery;
+      try {
+        how = await this.deliver(id, text);
+      } catch {
+        missing.push(n);
+        continue;
+      }
+      // Only half delivered: the user has to finish it, so say so
+      if (how === 'input' || how === 'clipboard') unsent.push(n);
       reached.push(id);
     }
     if (reached.length && fromId !== undefined) {
       this.store.broadcast({ type: 'agentsTalk', ids: [fromId, ...reached], waitFor: reached });
+    }
+    if (unsent.length) {
+      void vscode.window.showWarningMessage(
+        `「${fromName}」給 ${unsent.join('、')} 的傳話「${topic}」沒辦法自動送進去：` +
+          '已放在那個聊天室的輸入框或剪貼簿，請到那裡送出。',
+      );
     }
     if (missing.length || names.length === 0) {
       void vscode.window.showWarningMessage(
