@@ -108,7 +108,7 @@ import { MemoryShelf } from './memoryShelf.js';
 import { Notebook } from './notebook.js';
 import { type Delivery, Outbox, replyHow } from './outbox.js';
 import { RemoteOffice } from './remoteOffice.js';
-import { liveSessionName, relayToSession, sessionNamed } from './sessionRelay.js';
+import { liveSessionName, relayToSession, runningSessions, sessionNamed } from './sessionRelay.js';
 import { VscodeTerminalAdapter } from './vscodeTerminalAdapter.js';
 import { Whiteboard } from './whiteboard.js';
 
@@ -1236,6 +1236,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         for (const agent of this.store.values()) {
           this.runtime.registerAgent(agent.sessionId, agent.id);
         }
+        // Sessions already running when this copy loaded (a hot swap, or a list
+        // an earlier copy failed to save): their SessionStart went elsewhere,
+        // and with hooks flowing no scanner would ever find them.
+        for (const r of runningSessions()) {
+          this.runtime.adoptRunningSession(r.sessionId, r.transcript, r.cwd);
+        }
 
         // Auto-spawn: launch one agent on first webviewReady if the setting is
         // enabled and no agents are currently running.
@@ -1663,7 +1669,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.store.off('broadcast', this.onInboxStatus);
     this.notebook?.dispose();
     this.pixelAgentsServer = null;
-    this.runtime.dispose();
+    // stop, not dispose: dispose removes every agent and saves the empty list,
+    // and the next copy (a hot swap) would restore nobody
+    this.runtime.stop();
     this.layoutWatcher?.dispose();
     this.layoutWatcher = null;
     this.characterProfilesWatcher.dispose();

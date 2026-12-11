@@ -25,6 +25,7 @@ interface SessionEntry {
   pid?: unknown;
   sessionId?: unknown;
   name?: unknown;
+  cwd?: unknown;
 }
 
 function sessions(): Array<{ pid: number; sessionId: string; name: string }> {
@@ -127,4 +128,34 @@ export function relayToSession(name: string, text: string): Promise<boolean> {
       },
     );
   });
+}
+
+/** Every Claude session running on this machine, with its transcript. */
+export function runningSessions(): Array<{ sessionId: string; cwd: string; transcript: string }> {
+  const dir = path.join(os.homedir(), '.claude', CLAUDE_SESSIONS_DIR);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {
+    return [];
+  }
+  const out: Array<{ sessionId: string; cwd: string; transcript: string }> = [];
+  for (const f of files) {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as SessionEntry;
+      const pid = typeof s.pid === 'number' ? s.pid : Number.parseInt(f, 10);
+      if (typeof s.sessionId !== 'string' || typeof s.cwd !== 'string' || !alive(pid)) continue;
+      const transcript = path.join(
+        os.homedir(),
+        '.claude',
+        'projects',
+        s.cwd.replace(/[^a-zA-Z0-9]/g, '-'),
+        `${s.sessionId}.jsonl`,
+      );
+      if (fs.existsSync(transcript)) out.push({ sessionId: s.sessionId, cwd: s.cwd, transcript });
+    } catch {
+      // a registry file mid-write
+    }
+  }
+  return out;
 }

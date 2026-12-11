@@ -80,7 +80,10 @@ export class AgentRuntime {
   private pausedSpawnTimer: ReturnType<typeof setInterval> | null = null;
   private titleTimer: ReturnType<typeof setInterval> | null = null;
   /** Each transcript's last read title, kept while its size and mtime hold. */
-  private readonly titleCache = new Map<string, { size: number; mtimeMs: number; title?: string }>();
+  private readonly titleCache = new Map<
+    string,
+    { size: number; mtimeMs: number; title?: string }
+  >();
 
   // Configuration refs (mutable, shared with scanners)
   readonly watchAllSessions = { current: false };
@@ -167,7 +170,7 @@ export class AgentRuntime {
 
     // Wire hook lifecycle callbacks to shared agent operations
     this.hookEventHandler.setLifecycleCallbacks({
-      onExternalSessionDetected: (sessionId, transcriptPath, cwd) => {
+      onExternalSessionDetected: (this.adoptExternal = (sessionId, transcriptPath, cwd) => {
         const projectDir = transcriptPath ? path.dirname(transcriptPath) : cwd;
         // Teammate session of a tracked lead? Attach it as a teammate character
         // instead of adopting a generic external agent -- and regardless of the
@@ -227,7 +230,7 @@ export class AgentRuntime {
           () => this.store.persist(),
           (agent) => this.registerAgent(agent.sessionId, agent.id),
         );
-      },
+      }),
       onSessionClear: (agentId, newSessionId, newTranscriptPath) => {
         if (newTranscriptPath) {
           this.knownJsonlFiles.add(newTranscriptPath);
@@ -622,6 +625,17 @@ export class AgentRuntime {
   // ── Cleanup ──
 
   /** Clean up all scanners, timers, and agents. */
+  /** Hook-adoption's rules for a session already running when this runtime
+   *  started (its SessionStart went to an earlier copy). */
+  adoptExternal: (sessionId: string, transcriptPath: string | undefined, cwd: string) => void =
+    () => {};
+
+  /** Adopt a running session this runtime doesn't track yet. */
+  adoptRunningSession(sessionId: string, transcriptPath: string, cwd: string): void {
+    for (const a of this.store.values()) if (a.sessionId === sessionId) return;
+    this.adoptExternal(sessionId, transcriptPath, cwd);
+  }
+
   dispose(): void {
     this.stop();
     for (const id of [...this.store.keys()]) {
