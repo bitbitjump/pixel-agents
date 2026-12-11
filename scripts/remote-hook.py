@@ -121,6 +121,21 @@ def claude_binary():
     return "claude"
 
 
+def live_ids():
+    """Every session running here (named or not)."""
+    out = []
+    for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
+        try:
+            with open(f) as fh:
+                s = json.load(fh)
+            pid = s.get("pid") or int(os.path.basename(f).split(".")[0])
+            if s.get("sessionId") and alive(pid):
+                out.append(s["sessionId"])
+        except Exception:
+            pass
+    return out
+
+
 def sessions():
     out = {}
     for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
@@ -176,7 +191,10 @@ def watch():
             with open(os.path.join(D, "remote-sessions")) as f:
                 allow = {l.strip() for l in f if l.strip()}
             try:
-                agents = get(conf, "/agents").get("agents", [])
+                # Tells the office which sessions still run here: it drops the ones that ended
+                host = conf.get("name") or socket.gethostname()
+                agents = get(conf, "/agents?host=%s&alive=%s" % (
+                    urllib.parse.quote(host), urllib.parse.quote(",".join(live_ids())))).get("agents", [])
                 lines = ["# 辦公室裡的聊天室", "", "傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。", ""]
                 for a in agents:
                     lines.append("- %s（%s，%s）" % (a.get("name"), a.get("host") or "辦公室那台", a.get("status")))

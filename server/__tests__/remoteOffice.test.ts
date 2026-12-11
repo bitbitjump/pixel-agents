@@ -50,7 +50,7 @@ describe('RemoteOffice', () => {
     runtime?.dispose();
   });
 
-  it('adopts a forwarded session, labels it, and keeps it past SessionEnd', async () => {
+  it('adopts a forwarded session, labels it, keeps it past SessionEnd, and drops it once its machine stops listing it', async () => {
     const dir = path.join(os.homedir(), '.pixel-agents');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
@@ -102,6 +102,20 @@ describe('RemoteOffice', () => {
 
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
     expect(saved.sessions[SID]).toEqual({ host: 'edge36', title: '邊緣推論服務' });
+
+    // The machine's watcher lists what still runs there: another machine's list,
+    // or one naming it, leaves it; a list without it takes it out of the office
+    const agents = (q: string) =>
+      fetch(`http://127.0.0.1:${PORT}/agents?${q}`, {
+        headers: { Authorization: `Bearer ${TOKEN}` },
+      });
+    await agents('host=other&alive=');
+    await agents(`host=edge36&alive=${SID},abc`);
+    expect([...store.values()].some((a) => a.sessionId === SID)).toBe(true);
+    await agents('host=edge36&alive=abc');
+    expect([...store.values()].some((a) => a.sessionId === SID)).toBe(false);
+    const pruned = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
+    expect(pruned.sessions[SID]).toBeUndefined();
   });
 
   it('takes a remote letter into the outbox and hands a remote session its mail once', async () => {

@@ -165,6 +165,10 @@ export class RemoteOffice {
         return;
       }
       if (isAgents) {
+        // The machine's watcher says which of its sessions still run
+        const host = url.searchParams.get('host');
+        const alive = url.searchParams.get('alive');
+        if (host && alive !== null) this.prune(host, new Set(alive.split(',').filter(Boolean)));
         res
           .writeHead(200, { 'Content-Type': 'application/json' })
           .end(JSON.stringify({ agents: this.agentList?.() ?? [] }));
@@ -351,6 +355,24 @@ export class RemoteOffice {
     if (list.length === 0) return [];
     delete box[sessionId];
     return writeMail(box) ? list : [];
+  }
+
+  /** Sessions of a machine that no longer run there leave the office. */
+  private prune(host: string, alive: ReadonlySet<string>): void {
+    const sessions = this.config.sessions ?? {};
+    const gone = Object.keys(sessions).filter(
+      (sid) => sessions[sid].host === host && !alive.has(sid),
+    );
+    if (gone.length === 0) return;
+    const box = readMail();
+    for (const sid of gone) {
+      const id = this.agentFor(sid);
+      if (id !== undefined) this.runtime.removeAgent(id);
+      delete sessions[sid];
+      delete box[sid];
+    }
+    writeConfig(this.config);
+    writeMail(box);
   }
 
   /** Make sure a remote session has its character: an unknown session goes
