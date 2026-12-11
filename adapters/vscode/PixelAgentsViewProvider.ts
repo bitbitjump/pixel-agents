@@ -1240,7 +1240,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         // an earlier copy failed to save): their SessionStart went elsewhere,
         // and with hooks flowing no scanner would ever find them.
         for (const r of runningSessions()) {
-          this.runtime.adoptRunningSession(r.sessionId, r.transcript, r.cwd);
+          this.runtime.adoptRunningSession(r.sessionId, r.transcript, r.cwd, r.idle);
         }
 
         // Auto-spawn: launch one agent on first webviewReady if the setting is

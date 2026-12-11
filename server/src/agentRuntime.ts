@@ -631,9 +631,18 @@ export class AgentRuntime {
     () => {};
 
   /** Adopt a running session this runtime doesn't track yet. */
-  adoptRunningSession(sessionId: string, transcriptPath: string, cwd: string): void {
+  adoptRunningSession(sessionId: string, transcriptPath: string, cwd: string, idle: boolean): void {
     for (const a of this.store.values()) if (a.sessionId === sessionId) return;
     this.adoptExternal(sessionId, transcriptPath, cwd);
+    if (!idle) return;
+    // An adopted session counts as mid-turn until its turn ends; an idle one
+    // never ends a turn, so it would sit typing forever.
+    for (const [id, a] of this.store) {
+      if (a.sessionId !== sessionId) continue;
+      a.isWaiting = true;
+      a.turnActive = false;
+      this.store.broadcast({ type: 'agentStatus', id, status: 'waiting' });
+    }
   }
 
   dispose(): void {
