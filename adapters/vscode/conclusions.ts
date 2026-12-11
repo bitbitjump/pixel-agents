@@ -168,10 +168,12 @@ export class Conclusions {
     if ((await vscode.window.showInformationMessage(`「${pick.label}」已歸檔。`, BACK)) !== BACK)
       return;
     try {
-      fs.renameSync(file, path.join(dir(), pick.name));
-      this.seen[pick.name] = fs.statSync(path.join(dir(), pick.name)).mtimeMs;
+      const back = freeName(dir(), pick.name);
+      const name = path.basename(back);
+      fs.renameSync(file, back);
+      this.seen[name] = fs.statSync(back).mtimeMs;
       writeSeen(this.seen);
-      this.known.set(pick.name, this.seen[pick.name]); // back, not new: no notice
+      this.known.set(name, this.seen[name]); // back, not new: no notice
     } catch (e) {
       void vscode.window.showErrorMessage(`放不回去：${String(e)}`);
     }
@@ -320,6 +322,15 @@ function someoneWaitsFor(replyFile: string): boolean {
   });
 }
 
+/** A path in `where` for `name` that holds nothing yet ("x.md", else "x-2.md", …):
+ *  moving a conclusion never overwrites another of the same topic. */
+function freeName(where: string, name: string): string {
+  let file = path.join(where, name);
+  for (let n = 2; fs.existsSync(file); n++)
+    file = path.join(where, name.replace(/\.md$/, `-${n}.md`));
+  return file;
+}
+
 function archiveDir(): string {
   return path.join(dir(), CONCLUSIONS_ARCHIVE_DIR);
 }
@@ -328,7 +339,7 @@ function archiveDir(): string {
 function archive(name: string): void {
   try {
     fs.mkdirSync(archiveDir(), { recursive: true });
-    fs.renameSync(path.join(dir(), name), path.join(archiveDir(), name));
+    fs.renameSync(path.join(dir(), name), freeName(archiveDir(), name));
     fs.rmSync(path.join(dir(), `${topicOf(name)}${CONCLUSIONS_REPLY_SUFFIX}`), { force: true });
   } catch (e) {
     void vscode.window.showErrorMessage(`歸檔失敗：${String(e)}`);

@@ -165,3 +165,7 @@ export const OUTBOX_POLL_MS = 2000;
 
 /** How often Claude's session registry is checked for idle sessions the office still shows working. */
 export const IDLE_RECONCILE_MS = 10_000;
+
+/** Copilot states already told / looked at (survives a hot swap), and how many are kept. */
+export const COPILOT_SEEN_FILE = 'copilot-seen.json';
+export const COPILOT_SEEN_KEEP = 50;

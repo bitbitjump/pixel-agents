@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
@@ -7,6 +8,8 @@ import {
   CHAT_OPEN_COMMAND,
   COPILOT_CHAT_DIR,
   COPILOT_POLL_MS,
+  COPILOT_SEEN_FILE,
+  COPILOT_SEEN_KEEP,
   COPILOT_TAIL_BYTES,
   COPILOT_TRANSCRIPTS_DIR,
 } from './constants.js';
@@ -24,8 +27,8 @@ export class CopilotWatch {
   private timer: ReturnType<typeof setInterval> | null = null;
   private shown: CopilotLight | null = null;
   /** Waits already told, and stops the user has looked at (by record). */
-  private told = new Set<string>();
-  private seen = new Set<string>();
+  private told = new Set<string>(remembered().told);
+  private seen = new Set<string>(remembered().seen);
   private lastKey: string | undefined;
 
   constructor(
@@ -52,6 +55,7 @@ export class CopilotWatch {
   /** The bot was clicked: open Copilot; a stop is now seen. */
   open(): void {
     if (this.lastKey) this.seen.add(this.lastKey);
+    remember(this.told, this.seen);
     void vscode.commands.executeCommand(CHAT_OPEN_COMMAND);
     this.check();
   }
@@ -69,6 +73,7 @@ export class CopilotWatch {
     }
     if (light !== 'waiting' || !needs || this.told.has(needs.key)) return;
     this.told.add(needs.key);
+    remember(this.told, this.seen);
     const OPEN = '打開 Copilot';
     void vscode.window
       .showWarningMessage(
@@ -78,6 +83,30 @@ export class CopilotWatch {
       .then((pick) => {
         if (pick === OPEN) void vscode.commands.executeCommand(CHAT_OPEN_COMMAND);
       });
+  }
+}
+
+/** What was told and seen, kept on disk: a hot swap must not ask again. */
+function seenFile(): string {
+  return path.join(os.homedir(), '.pixel-agents', COPILOT_SEEN_FILE);
+}
+
+function remembered(): { told: string[]; seen: string[] } {
+  try {
+    const d = JSON.parse(fs.readFileSync(seenFile(), 'utf8')) as { told?: unknown; seen?: unknown };
+    const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+    return { told: list(d.told), seen: list(d.seen) };
+  } catch {
+    return { told: [], seen: [] };
+  }
+}
+
+function remember(told: Set<string>, seen: Set<string>): void {
+  const last = (s: Set<string>) => [...s].slice(-COPILOT_SEEN_KEEP);
+  try {
+    fs.writeFileSync(seenFile(), JSON.stringify({ told: last(told), seen: last(seen) }));
+  } catch {
+    // next time
   }
 }
 
