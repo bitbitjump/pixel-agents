@@ -249,3 +249,6 @@ export const DEFAULT_PROD_HOSTS: string[] = [];
 export const PROD_HOSTS_FILE = 'prod-hosts.json';
 /** How long a read of prod-hosts.json is reused. */
 export const PROD_HOSTS_CACHE_MS = 10_000;
+
+/** Claude's project dir for ~/.pixel-agents/relay (the office's own relay sessions). */
+export const OFFICE_RELAY_PROJECT_SUFFIX = '-pixel-agents-relay';

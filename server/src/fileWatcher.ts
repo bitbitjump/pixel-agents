@@ -41,6 +41,7 @@ import {
   FILE_WATCHER_POLL_INTERVAL_MS,
   GLOBAL_SCAN_ACTIVE_MAX_AGE_MS,
   GLOBAL_SCAN_ACTIVE_MIN_SIZE,
+  OFFICE_RELAY_PROJECT_SUFFIX,
   PROJECT_SCAN_INTERVAL_MS,
 } from './constants.js';
 import { clearContextUsage, seedContextUsage } from './contextUsage.js';
@@ -1032,6 +1033,12 @@ export function scanAllTeammateFiles(
  * Thinner wrapper than filesystem-based adoptExternalSession: hooks provide
  * transcript_path and cwd directly, no scanning needed.
  */
+/** Sessions the office itself runs to relay messages (cwd ~/.pixel-agents/relay):
+ *  plumbing, never an agent. Claude files them under a project dir named after that cwd. */
+export function isOfficePlumbing(p: string): boolean {
+  return p.split(/[\\/]/).some((part) => part.endsWith(OFFICE_RELAY_PROJECT_SUFFIX));
+}
+
 export function adoptExternalSessionFromHook(
   sessionId: string,
   transcriptPath: string | undefined,
@@ -1057,6 +1064,7 @@ export function adoptExternalSessionFromHook(
     // and seeded files at startup are in knownJsonlFiles but may become active later.
     if (dismissalTracker!.isDismissed(transcriptPath)) return;
     if (dismissalTracker!.isPermanentlyDismissed(transcriptPath)) return;
+    if (isOfficePlumbing(transcriptPath)) return;
 
     knownJsonlFiles.add(transcriptPath);
     const projectDir = path.dirname(transcriptPath);
@@ -1265,6 +1273,7 @@ export function scanExternalDir(
    *  own teammate sessions; with hooks off this scan IS their discovery path. */
   hooksEnabledRef?: { current: boolean },
 ): void {
+  if (isOfficePlumbing(projectDir)) return;
   let files: string[];
   try {
     files = fs

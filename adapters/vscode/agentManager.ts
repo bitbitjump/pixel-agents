@@ -18,6 +18,7 @@ import { clearContextUsage } from '../../server/src/contextUsage.js';
 import { directoryAt } from '../../server/src/directories.js';
 import {
   ensureProjectScan,
+  isOfficePlumbing,
   readNewLines,
   reassignAgentToFile,
   startFileWatching,
@@ -342,6 +343,7 @@ export function restoreAgents(
     }
 
     if (isPersistedSpawnChild(p)) continue;
+    if (isOfficePlumbing(p.jsonlFile)) continue;
 
     let terminal: vscode.Terminal | undefined;
     const isExternal = p.isExternal ?? false;
