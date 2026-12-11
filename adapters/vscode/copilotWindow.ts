@@ -238,7 +238,8 @@ function replyPath(title: string): string {
 export function replyInstruction(title: string): string {
   return (
     `\n\n---\n最後一步：做完後（不論完成，或停下來等指示），把你給我的最終回報原文寫進 ` +
-    `\`${replyPath(title)}\`（覆蓋即可，只寫這個檔）。那是暫存的回信箱，讀完就會被刪掉。`
+    `\`${replyPath(title)}\`（覆蓋即可，只寫這個檔）。那是暫存的回信箱，讀完就會被刪掉。` +
+    '若你在別台電腦上、沒有這個路徑，就跳過這一步，在對話裡回報即可，不要自己建資料夾。'
   );
 }
 
