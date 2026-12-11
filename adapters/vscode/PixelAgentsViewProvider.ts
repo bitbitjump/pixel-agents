@@ -97,6 +97,7 @@ import {
   GLOBAL_KEY_SHOW_HOST_DIRECTORIES,
   GLOBAL_KEY_SOUND_ENABLED,
   GLOBAL_KEY_WATCH_ALL_SESSIONS,
+  IDLE_RECONCILE_MS,
   LAYOUT_REVISION_KEY,
   SEND_MESSAGE_STATUS,
 } from './constants.js';
@@ -239,6 +240,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     // Create shared runtime (owns timer Maps, scanners, hook handler, dismissal tracker)
     this.runtime = new AgentRuntime(this.store, claudeProvider);
     this.restoreOffice();
+    // Claude's own record of who is idle settles turn ends the office missed
+    this.idleCheck = setInterval(() => {
+      for (const r of runningSessions()) if (r.idle) this.runtime.settleIdleSession(r.sessionId);
+    }, IDLE_RECONCILE_MS);
     this.remoteOffice = new RemoteOffice(this.runtime, this.store);
     this.remoteOffice.start();
     this.memoryShelf = new MemoryShelf(this.store);
@@ -1688,7 +1693,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private viewListener: vscode.Disposable | undefined;
   private readonly listeners: vscode.Disposable[] = [];
 
+  private idleCheck: ReturnType<typeof setInterval> | null = null;
+
   dispose() {
+    if (this.idleCheck) clearInterval(this.idleCheck);
     // Let go of the panel: a newer copy of the extension may be taking it over
     this.viewListener?.dispose();
     this.viewListener = undefined;

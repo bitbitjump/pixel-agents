@@ -162,3 +162,6 @@ export const INBOX_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export const INBOX_REVEAL_SETTLE_MS = 600;
 /** How often the outbox is checked for calls. */
 export const OUTBOX_POLL_MS = 2000;
+
+/** How often Claude's session registry is checked for idle sessions the office still shows working. */
+export const IDLE_RECONCILE_MS = 10_000;

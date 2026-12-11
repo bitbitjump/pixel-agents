@@ -630,6 +630,27 @@ export class AgentRuntime {
   adoptExternal: (sessionId: string, transcriptPath: string | undefined, cwd: string) => void =
     () => {};
 
+  /** The CLI says this session is idle: if the office still shows it working
+   *  (a turn end it never heard, e.g. during a hot swap), end the turn. */
+  settleIdleSession(sessionId: string): void {
+    for (const [id, a] of this.store) {
+      if (a.sessionId !== sessionId || a.remoteHost) continue;
+      const shownWorking =
+        a.turnActive || [...a.activeToolIds].some((t) => !a.backgroundSpawns.has(t));
+      if (!shownWorking) continue;
+      for (const t of [...a.activeToolIds]) {
+        if (a.backgroundSpawns.has(t)) continue;
+        a.activeToolIds.delete(t);
+        a.activeToolStatuses.delete(t);
+        a.activeToolNames.delete(t);
+      }
+      a.isWaiting = true;
+      a.turnActive = false;
+      this.store.broadcast({ type: 'agentToolsClear', id });
+      this.store.broadcast({ type: 'agentStatus', id, status: 'waiting' });
+    }
+  }
+
   /** Adopt a running session this runtime doesn't track yet. */
   adoptRunningSession(sessionId: string, transcriptPath: string, cwd: string, idle: boolean): void {
     for (const a of this.store.values()) if (a.sessionId === sessionId) return;
