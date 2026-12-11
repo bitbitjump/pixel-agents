@@ -238,6 +238,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
     // Create shared runtime (owns timer Maps, scanners, hook handler, dismissal tracker)
     this.runtime = new AgentRuntime(this.store, claudeProvider);
+    this.restoreOffice();
     this.remoteOffice = new RemoteOffice(this.runtime, this.store);
     this.remoteOffice.start();
     this.memoryShelf = new MemoryShelf(this.store);
@@ -520,6 +521,41 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
   /** Agents gathered at the meeting table: one message, to every one of them,
    *  each told who else is at the table and where their transcripts are. */
+  /** The agents of the saved list, plus every session already running here.
+   *  Idempotent: at load (before anything else saves the list) and on each
+   *  webviewReady. */
+  private restoreOffice(): void {
+    // Read here too: at load this runs before the panel's settings handshake
+    this.runtime.watchAllSessions.current = this.adapter.getSetting<boolean>(
+      GLOBAL_KEY_WATCH_ALL_SESSIONS,
+      false,
+    );
+    restoreAgents(
+      this.adapter,
+      this.store.nextAgentId,
+      this.store.nextTerminalIndex,
+      this.store,
+      this.runtime.knownJsonlFiles,
+      this.runtime.fileWatchers,
+      this.runtime.pollingTimers,
+      this.runtime.waitingTimers,
+      this.runtime.permissionTimers,
+      this.runtime.jsonlPollTimers,
+      this.runtime.projectScanTimer,
+      this.runtime.activeAgentId,
+    );
+    // Register all restored agents with hook handler
+    for (const agent of this.store.values()) {
+      this.runtime.registerAgent(agent.sessionId, agent.id);
+    }
+    // Sessions already running when this copy loaded (a hot swap, or a list
+    // an earlier copy failed to save): their SessionStart went elsewhere,
+    // and with hooks flowing no scanner would ever find them.
+    for (const r of runningSessions()) {
+      this.runtime.adoptRunningSession(r.sessionId, r.transcript, r.cwd, r.idle);
+    }
+  }
+
   private async startMeeting(ids: number[]): Promise<void> {
     // Whatever happens (a cancelled question included), nobody stays at the
     // table for a meeting that isn't held; a discussion's talk takes over.
@@ -940,8 +976,26 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             }
           } else if (agent.sessionId && agent.jsonlFile) {
             // A session running in a Claude Code chat tab: bring that tab forward
-            void revealClaudeChatTab(agent.sessionId, agent.jsonlFile);
+            void revealClaudeChatTab(agent.sessionId, agent.jsonlFile).then((shown) => {
+              if (!shown)
+                void vscode.window.setStatusBarMessage(
+                  `Pixel Agents：「${agent.title ?? `Agent ${message.id}`}」不是在聊天分頁裡跑的，沒有分頁可以跳`,
+                  5000,
+                );
+            });
           }
+        } else {
+          // The office shows someone this copy doesn't know: reload the panel's list
+          void vscode.window.setStatusBarMessage(
+            'Pixel Agents：這個小人的資料過期了，正在重新整理辦公室',
+            5000,
+          );
+          this.restoreOffice();
+          if (this.webviewView)
+            this.webviewView.webview.html = getWebviewContent(
+              this.webviewView.webview,
+              this.extensionUri,
+            );
         }
       } else if (message.type === 'openCopilot') {
         this.copilotWatch?.open();
@@ -1225,30 +1279,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         // Before the agents, so their cards appear in order rather than reshuffle.
         this.webview?.postMessage(cardOrderMessage(this.adapter));
 
-        restoreAgents(
-          this.adapter,
-          this.store.nextAgentId,
-          this.store.nextTerminalIndex,
-          this.store,
-          this.runtime.knownJsonlFiles,
-          this.runtime.fileWatchers,
-          this.runtime.pollingTimers,
-          this.runtime.waitingTimers,
-          this.runtime.permissionTimers,
-          this.runtime.jsonlPollTimers,
-          this.runtime.projectScanTimer,
-          this.runtime.activeAgentId,
-        );
-        // Register all restored agents with hook handler
-        for (const agent of this.store.values()) {
-          this.runtime.registerAgent(agent.sessionId, agent.id);
-        }
-        // Sessions already running when this copy loaded (a hot swap, or a list
-        // an earlier copy failed to save): their SessionStart went elsewhere,
-        // and with hooks flowing no scanner would ever find them.
-        for (const r of runningSessions()) {
-          this.runtime.adoptRunningSession(r.sessionId, r.transcript, r.cwd, r.idle);
-        }
+        this.restoreOffice();
 
         // Auto-spawn: launch one agent on first webviewReady if the setting is
         // enabled and no agents are currently running.
