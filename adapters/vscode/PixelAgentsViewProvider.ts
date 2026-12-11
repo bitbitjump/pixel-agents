@@ -345,13 +345,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
    * talk it over with the others itself (SendMessage, by the rules in
    * ~/.claude/CLAUDE.md) and leave the conclusion on the meeting table.
    */
-  private async startDiscussion(hostId: number, otherIds: number[]): Promise<void> {
+  private async startDiscussion(hostId: number, otherIds: number[]): Promise<boolean> {
     const host = this.store.get(hostId);
     const others = otherIds
       .filter((id) => id !== hostId)
       .map((id) => ({ id, agent: this.store.get(id) }))
       .filter((o): o is { id: number; agent: NonNullable<typeof o.agent> } => !!o.agent);
-    if (!host || others.length === 0) return;
+    if (!host || others.length === 0) return false;
     const hostName = host.title ?? `Agent ${hostId}`;
     // The name SendMessage takes: the session's name, which may not be its title
     const names = others.map((o) => this.addressOf(o.id));
@@ -365,7 +365,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     )
       ?.replace(/\s+/g, ' ')
       .trim();
-    if (!topic) return;
+    if (!topic) return false;
     const remote = host.remoteHost || others.some((o) => o.agent.remoteHost);
     const text =
       `[辦公室] 使用者請你跟${names.map((n) => `「${n}」`).join('、')}討論：${topic}\n` +
@@ -382,6 +382,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       waitFor: [hostId, ...others.map((o) => o.id)],
     });
     void vscode.window.showInformationMessage(this.deliveryNote(hostName, how, host.remoteHost));
+    return true;
   }
 
   /** Get a message to an agent: typed into its terminal and sent; into its chat
@@ -520,10 +521,17 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   /** Agents gathered at the meeting table: one message, to every one of them,
    *  each told who else is at the table and where their transcripts are. */
   private async startMeeting(ids: number[]): Promise<void> {
+    // Whatever happens (a cancelled question included), nobody stays at the
+    // table for a meeting that isn't held; a discussion's talk takes over.
+    if (!(await this.holdMeeting(ids))) this.store.broadcast({ type: 'meetingEnded', ids });
+  }
+
+  /** True when a discussion now runs at the table (its talk ends the meeting). */
+  private async holdMeeting(ids: number[]): Promise<boolean> {
     const agents = ids
       .map((id) => ({ id, agent: this.store.get(id) }))
       .filter((a): a is { id: number; agent: NonNullable<typeof a.agent> } => !!a.agent);
-    if (agents.length === 0) return;
+    if (agents.length === 0) return false;
     const nameOf = (a: { id: number; agent: { title?: string } }) =>
       a.agent.title ?? `Agent ${a.id}`;
     const names = agents.map(nameOf);
@@ -542,13 +550,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         title: `會議桌：${names.join('、')}`,
         ignoreFocusOut: true,
       });
-      if (!pick) return;
+      if (!pick) return false;
       if (pick.id !== -1) {
-        await this.startDiscussion(
+        return this.startDiscussion(
           pick.id,
           agents.map((a) => a.id),
         );
-        return;
       }
     }
     const ask = await vscode.window.showInputBox({
@@ -558,7 +565,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       ignoreFocusOut: true,
     });
     const request = ask?.replace(/\s+/g, ' ').trim();
-    if (!request) return;
+    if (!request) return false;
     const notes: string[] = [];
     for (const a of agents) {
       const others = agents
@@ -587,10 +594,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       if (how !== 'sent') notes.push(this.deliveryNote(nameOf(a), how, a.agent.remoteHost));
     }
     this.notebook?.meetingHeld(agents.map((a) => a.id));
-    this.store.broadcast({ type: 'meetingEnded', ids: agents.map((a) => a.id) });
     void vscode.window.showInformationMessage(
       notes.length ? notes.join(' ') : `已傳給會議桌上的 ${agents.length} 位。`,
     );
+    return false;
   }
 
   /**

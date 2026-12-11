@@ -1154,7 +1154,12 @@ export class OfficeState {
       return ch && !ch.isSubagent && !ch.matrixEffect;
     });
     if (present.length === 0) return;
-    this.talks = this.talks.filter((t) => !t.ids.some((id) => present.includes(id)));
+    // A talk this one replaces: its other members go back (nothing else would end it for them)
+    this.talks = this.talks.filter((t) => {
+      if (!t.ids.some((id) => present.includes(id))) return true;
+      this.endMeeting(t.ids.filter((id) => !present.includes(id)));
+      return false;
+    });
     for (const id of present) {
       const ch = this.characters.get(id)!;
       if (ch.errand?.kind === 'phone') continue; // waiting for the user comes first
