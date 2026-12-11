@@ -1737,5 +1737,7 @@ function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.Uri): s
     return `${attr}="${webviewUri}"`;
   });
 
-  return html;
+  // Always new: VS Code ignores html identical to what the view shows, and a
+  // hot-swapped copy must make the panel reload to hear from it (webviewReady)
+  return html.replace('</body>', `<!-- ${Date.now()} --></body>`);
 }
