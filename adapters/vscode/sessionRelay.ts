@@ -104,7 +104,18 @@ export function relayToSession(name: string, text: string): Promise<boolean> {
   return new Promise((resolve) => {
     execFile(
       claudeBinary(),
-      ['-p', prompt, '--model', RELAY_MODEL, '--allowedTools', 'SendMessage'],
+      [
+        '-p',
+        prompt,
+        '--model',
+        RELAY_MODEL,
+        // A relay is plumbing, not an agent: no transcript and no hooks, or the office adopts it.
+        '--no-session-persistence',
+        '--settings',
+        '{"disableAllHooks":true}',
+        '--allowedTools',
+        'SendMessage',
+      ],
       { cwd, timeout: RELAY_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
       (err, stdout) => {
         if (err) {

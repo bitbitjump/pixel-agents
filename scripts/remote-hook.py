@@ -147,7 +147,10 @@ def relay(name, text):
     os.makedirs(cwd, exist_ok=True)
     try:
         r = subprocess.run(
-            [claude_binary(), "-p", prompt, "--model", "haiku", "--allowedTools", "SendMessage"],
+            [claude_binary(), "-p", prompt, "--model", "haiku",
+             # plumbing, not an agent: no transcript, no hooks (or the office adopts it)
+             "--no-session-persistence", "--settings", '{"disableAllHooks":true}',
+             "--allowedTools", "SendMessage"],
             cwd=cwd, capture_output=True, text=True, timeout=90,
         )
         return r.returncode == 0 and r.stdout.strip().lower().startswith("ok")
