@@ -1,5 +1,7 @@
 import {
+  COPILOT_DOING_MAX_CHARS,
   COPILOT_IDLE_SEC,
+  COPILOT_SAID_MAX_CHARS,
   COPILOT_STOPPED_SHOWN_SEC,
   COPILOT_STUCK_TOOL_SEC,
 } from './constants.js';
@@ -78,4 +80,54 @@ export function copilotLight(
   } catch {
     return 'idle';
   }
+}
+
+/**
+ * The Copilot bot's hover text: the last thing Copilot wrote (its reply text
+ * lands late — Copilot writes a turn's words when the next turn starts), and
+ * what it has been doing since (the newest tool it started, by its own
+ * explanation when it gave one). Empty when the transcript says neither.
+ */
+export function copilotSaid(lines: string[], now: number): string {
+  let said: { text: string; at: number } | undefined;
+  let doing: { text: string; at: number } | undefined;
+  for (const line of lines) {
+    let r: { type?: string; timestamp?: string; data?: Record<string, unknown> };
+    try {
+      r = JSON.parse(line) as typeof r;
+    } catch {
+      continue;
+    }
+    const at = Date.parse(r.timestamp ?? '');
+    if (r.type === 'assistant.message') {
+      const text = typeof r.data?.content === 'string' ? r.data.content.trim() : '';
+      if (text) said = { text, at };
+    } else if (r.type === 'tool.execution_start') {
+      const args = (r.data?.arguments ?? {}) as Record<string, unknown>;
+      const what =
+        (typeof args.explanation === 'string' && args.explanation) ||
+        (typeof args.command === 'string' && args.command) ||
+        (typeof r.data?.toolName === 'string' && r.data.toolName) ||
+        '';
+      if (what) doing = { text: what.trim(), at };
+    }
+  }
+  const ago = (at: number) => {
+    const min = Math.round((now - at) / 60_000);
+    return !Number.isFinite(min)
+      ? ''
+      : min < 1
+        ? '剛剛'
+        : min < 60
+          ? `${min} 分鐘前`
+          : `${Math.round(min / 60)} 小時前`;
+  };
+  const cut = (text: string, max: number) => (text.length > max ? `…${text.slice(-max)}` : text);
+  const parts: string[] = [];
+  if (said)
+    parts.push(`Copilot 最後說（${ago(said.at)}）：\n${cut(said.text, COPILOT_SAID_MAX_CHARS)}`);
+  if (doing && (!said || doing.at > said.at)) {
+    parts.push(`之後在做（${ago(doing.at)}）：${cut(doing.text, COPILOT_DOING_MAX_CHARS)}`);
+  }
+  return parts.join('\n\n');
 }

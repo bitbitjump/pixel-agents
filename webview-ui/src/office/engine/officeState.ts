@@ -1855,10 +1855,32 @@ export class OfficeState {
 
   /** What Copilot is up to: the Copilot bot's light. */
   private copilotLight: CopilotLight = 'idle';
-  setCopilotState(state: CopilotLight): void {
+  /** A terminal not an agent's waits for the user to type a password: a red "!" over the bot. */
+  copilotSecret = false;
+  /** What Copilot last said, and what it is doing since (the bot's hover text). */
+  copilotSaid = '';
+  setCopilotState(state: CopilotLight, secret = false, said = ''): void {
+    this.copilotSecret = secret;
+    this.copilotSaid = said;
     if (state === this.copilotLight) return;
     this.copilotLight = state;
     this.rebuildFurnitureInstances();
+  }
+
+  /** Where the "!" goes: over every Copilot bot while a password is asked for. */
+  copilotAlerts(): Array<{ x: number; y: number }> {
+    if (!this.copilotSecret) return [];
+    const out: Array<{ x: number; y: number }> = [];
+    for (const item of this.layout.furniture) {
+      if (!item.type.startsWith(COPILOT_TYPE)) continue;
+      const entry = getCatalogEntry(item.type);
+      if (!entry) continue;
+      out.push({
+        x: item.col * TILE_SIZE + (entry.sprite[0]?.length ?? TILE_SIZE) / 2,
+        y: (item.row + entry.footprintH) * TILE_SIZE - entry.sprite.length,
+      });
+    }
+    return out;
   }
 
   /** A Copilot bot under a world point, if any: a click there opens Copilot. */

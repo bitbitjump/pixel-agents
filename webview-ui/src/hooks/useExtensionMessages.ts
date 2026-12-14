@@ -431,7 +431,11 @@ export function useExtensionMessages(
       } else if (msg.type === 'conclusions') {
         os.setConclusions(msg.unread as number);
       } else if (msg.type === 'copilotState') {
-        os.setCopilotState(msg.state as CopilotLight);
+        os.setCopilotState(
+          msg.state as CopilotLight,
+          msg.secret === true,
+          (msg.said as string | undefined) ?? '',
+        );
       } else if (msg.type === 'outboxCalls') {
         os.setOutboxLetters(msg.count as number);
       } else if (msg.type === 'agentsTalk') {

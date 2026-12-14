@@ -62,7 +62,11 @@ import {
 } from '../sprites/errandSprites.js';
 import { getPetSprites } from '../sprites/petSpriteData.js';
 import { getCachedSprite, getOutlineSprite } from '../sprites/spriteCache.js';
-import { BUBBLE_HEART_SPRITE, getCharacterSprites } from '../sprites/spriteData.js';
+import {
+  BUBBLE_HEART_SPRITE,
+  BUBBLE_SECRET_SPRITE,
+  getCharacterSprites,
+} from '../sprites/spriteData.js';
 import type {
   AreaDefinition,
   CarpetTile,
@@ -911,6 +915,8 @@ export function renderFrame(
   showAreas?: boolean,
   activeAreaLabel?: string | null,
   pets?: Pet[],
+  /** World points (top centre of a piece) to raise a red "!" over: a terminal waits for a password. */
+  alerts?: Array<{ x: number; y: number }>,
 ): { offsetX: number; offsetY: number } {
   // Clear
   ctx.clearRect(0, 0, canvasWidth, canvasHeight);
@@ -973,6 +979,15 @@ export function renderFrame(
   // Pet heart bubbles (canvas overlay pass)
   if (pets && pets.length > 0) {
     renderPetBubbles(ctx, pets, offsetX, offsetY, zoom);
+  }
+
+  for (const at of alerts ?? []) {
+    const cached = getCachedSprite(BUBBLE_SECRET_SPRITE, zoom);
+    ctx.drawImage(
+      cached,
+      Math.round(offsetX + at.x * zoom - cached.width / 2),
+      Math.round(offsetY + at.y * zoom - cached.height - zoom),
+    );
   }
 
   // Area labels (above bubbles + characters, below editor overlays)

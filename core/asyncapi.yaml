@@ -414,6 +414,12 @@ components:
         state:
           type: string
           enum: [idle, working, waiting, stopped]
+        secret:
+          type: boolean
+          description: A terminal that isn't an agent's waits for the user to type a password (a red "!" over the bot).
+        said:
+          type: string
+          description: What Copilot last said, and what it is doing since (the bot's hover text).
 
     OutboxCalls:
       description: How many calls agents left in the outbox for the user to read and gather (one letter each in the letter tray).

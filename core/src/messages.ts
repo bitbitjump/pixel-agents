@@ -204,6 +204,8 @@ export interface OutboxCalls {
 export interface CopilotState {
   type: 'copilotState';
   state: AnonymousSchema_56;
+  secret?: boolean;
+  said?: string;
 }
 
 export type AnonymousSchema_56 = 'idle' | 'working' | 'waiting' | 'stopped';

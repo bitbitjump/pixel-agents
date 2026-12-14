@@ -172,3 +172,10 @@ export const COPILOT_SEEN_KEEP = 50;
 
 /** What the user said about each session in the office (name, description), by session id. */
 export const AGENT_NOTES_FILE = 'agent-notes.json';
+
+/** The Copilot bot's hover text: its last words (the end of them) and what it did since, this long at most. */
+export const COPILOT_SAID_MAX_CHARS = 500;
+export const COPILOT_DOING_MAX_CHARS = 160;
+
+/** Terminal output kept per command to spot a password prompt at its end. */
+export const SECRET_PROMPT_TAIL_CHARS = 300;

@@ -13,7 +13,7 @@ import {
   COPILOT_TAIL_BYTES,
   COPILOT_TRANSCRIPTS_DIR,
 } from './constants.js';
-import { type CopilotLight, copilotLight, copilotNeeds } from './copilotState.js';
+import { copilotLight, copilotNeeds, copilotSaid } from './copilotState.js';
 
 /**
  * Keeps an eye on Copilot (the user's other agent) so it isn't forgotten: the
@@ -25,7 +25,9 @@ import { type CopilotLight, copilotLight, copilotNeeds } from './copilotState.js
  */
 export class CopilotWatch {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private shown: CopilotLight | null = null;
+  private shown: string | null = null;
+  /** Whether a terminal waits for a password (TerminalSecrets). */
+  secret: () => boolean = () => false;
   /** Waits already told, and stops the user has looked at (by record). */
   private told = new Set<string>(remembered().told);
   private seen = new Set<string>(remembered().seen);
@@ -52,6 +54,11 @@ export class CopilotWatch {
     this.check();
   }
 
+  /** Something it shows changed outside the transcript (a password prompt): show it now. */
+  update(): void {
+    this.check();
+  }
+
   /** The bot was clicked: open Copilot; a stop is now seen. */
   open(): void {
     if (this.lastKey) this.seen.add(this.lastKey);
@@ -67,9 +74,12 @@ export class CopilotWatch {
     const needs = copilotNeeds(lines, now);
     this.lastKey = needs?.key;
     const light = file ? copilotLight(lines, now, this.seen) : 'idle';
-    if (light !== this.shown) {
-      this.shown = light;
-      this.store.broadcast({ type: 'copilotState', state: light });
+    const secret = this.secret();
+    const said = copilotSaid(lines, now);
+    const shown = JSON.stringify([light, secret, said]);
+    if (shown !== this.shown) {
+      this.shown = shown;
+      this.store.broadcast({ type: 'copilotState', state: light, secret, said });
     }
     if (light !== 'waiting' || !needs || this.told.has(needs.key)) return;
     this.told.add(needs.key);

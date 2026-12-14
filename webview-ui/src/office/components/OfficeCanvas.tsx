@@ -29,6 +29,8 @@ import { computeNormalModeCursor } from './officeCanvasCursor.js';
 
 /** The memory book's name shows this far from the pointer. */
 const BOOK_TIP_OFFSET_PX = 12;
+/** The Copilot bot's hover text wraps at this width. */
+const COPILOT_TIP_MAX_WIDTH_PX = 360;
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
 
 /**
@@ -102,7 +104,13 @@ export function OfficeCanvas({
 }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** The memory book under the pointer: its name shows beside it. */
-  const [bookTip, setBookTip] = useState<{ name: string; x: number; y: number } | null>(null);
+  const [bookTip, setBookTip] = useState<{
+    name: string;
+    /** A long text (Copilot's words): wrapped, not one line. */
+    wide?: boolean;
+    x: number;
+    y: number;
+  } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
   // Middle-mouse pan state (imperative, no re-renders)
@@ -237,6 +245,7 @@ export function OfficeCanvas({
           showAreas,
           activeAreaLabel,
           officeState.pets,
+          officeState.copilotAlerts(),
         );
         offsetRef.current = { x: offsetX, y: offsetY };
 
@@ -492,8 +501,18 @@ export function OfficeCanvas({
       const book =
         hitId === null && petId === null ? officeState.bookAt(pos.worldX, pos.worldY) : null;
       const box = containerRef.current?.getBoundingClientRect();
+      // ...or the Copilot bot: what it last said, and what it is doing since
+      const said =
+        !book && hitId === null && petId === null && officeState.copilotSaid
+          ? officeState.copilotAt(pos.worldX, pos.worldY) !== null
+            ? officeState.copilotSaid
+            : null
+          : null;
+      const tip = book?.name ?? said;
       setBookTip(
-        book && box ? { name: book.name, x: e.clientX - box.left, y: e.clientY - box.top } : null,
+        tip && box
+          ? { name: tip, wide: said !== null, x: e.clientX - box.left, y: e.clientY - box.top }
+          : null,
       );
       if (book && canvas) canvas.style.cursor = 'pointer';
     },
@@ -1038,8 +1057,11 @@ export function OfficeCanvas({
       />
       {bookTip && (
         <div
-          className="absolute pointer-events-none whitespace-nowrap px-4 py-2 text-sm"
+          className={`absolute pointer-events-none px-4 py-2 text-sm ${
+            bookTip.wide ? 'whitespace-pre-wrap' : 'whitespace-nowrap'
+          }`}
           style={{
+            maxWidth: bookTip.wide ? COPILOT_TIP_MAX_WIDTH_PX : undefined,
             left: bookTip.x + BOOK_TIP_OFFSET_PX,
             top: bookTip.y + BOOK_TIP_OFFSET_PX,
             background: 'var(--pixel-bg)',
