@@ -12,6 +12,8 @@ const EVENTS = [
   'postToolUse',
   'postToolUseFailure',
   'agentStop',
+  // VS Code's Copilot speaks the Claude-compatible names too; a turn's end may come as either
+  'Stop',
   'sessionEnd',
   'notification',
 ];

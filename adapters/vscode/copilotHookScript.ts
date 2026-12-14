@@ -19,9 +19,18 @@ TYPES = {
     "postToolUse": "tool.execution_complete",
     "postToolUseFailure": "tool.execution_complete",
     "agentStop": "agent.stop",
+    "Stop": "agent.stop",
     "sessionEnd": "session.end",
     "notification": "permission.request",
 }
+
+
+def pick(p, *keys):
+    # VS Code's Copilot sends Claude-style snake_case fields; the Copilot CLI camelCase
+    for k in keys:
+        if p.get(k) is not None:
+            return p.get(k)
+    return None
 
 
 def cut(v, n):
@@ -37,16 +46,23 @@ def main():
     kind = TYPES.get(event)
     if not kind:
         return
-    if event == "notification" and p.get("notification_type") not in ("permission_prompt", "elicitation_dialog"):
+    if event == "notification" and pick(p, "notification_type", "notificationType") not in ("permission_prompt", "elicitation_dialog"):
         return
     ts = p.get("timestamp")
-    when = datetime.fromtimestamp((ts / 1000.0) if isinstance(ts, (int, float)) else time.time(), timezone.utc)
-    data = {"sessionId": p.get("sessionId")}
+    if isinstance(ts, (int, float)):
+        when = datetime.fromtimestamp(ts / 1000.0, timezone.utc)
+    else:
+        try:
+            when = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        except ValueError:
+            when = datetime.fromtimestamp(time.time(), timezone.utc)
+    data = {"sessionId": pick(p, "session_id", "sessionId")}
     if event in ("preToolUse", "postToolUse", "postToolUseFailure"):
-        if not p.get("toolName"):
+        tool = pick(p, "tool_name", "toolName")
+        if not tool:
             return
-        data["toolName"] = p.get("toolName")
-        args = p.get("toolArgs")
+        data["toolName"] = tool
+        args = pick(p, "tool_input", "toolArgs")
         if isinstance(args, str):
             try:
                 args = json.loads(args)
