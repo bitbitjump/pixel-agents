@@ -15,7 +15,13 @@ import {
   COPILOT_TAIL_BYTES,
   COPILOT_TRANSCRIPTS_DIR,
 } from './constants.js';
-import { copilotLight, copilotNeeds, copilotSaid, lastWords } from './copilotState.js';
+import {
+  copilotAsksSecret,
+  copilotLight,
+  copilotNeeds,
+  copilotSaid,
+  lastWords,
+} from './copilotState.js';
 
 /**
  * Keeps an eye on Copilot (the user's other agent) so it isn't forgotten: the
@@ -28,8 +34,6 @@ import { copilotLight, copilotNeeds, copilotSaid, lastWords } from './copilotSta
 export class CopilotWatch {
   private timer: ReturnType<typeof setInterval> | null = null;
   private shown: string | null = null;
-  /** Whether a terminal waits for a password (TerminalSecrets). */
-  secret: () => boolean = () => false;
   /** Copilot stopped (CopilotWindow.copilotStopped sends its words on by pigeon). */
   onStopped?: (key: string, words: { text: string; at: number } | undefined) => void;
   /** Waits already told, and stops the user has looked at (by record). */
@@ -58,11 +62,6 @@ export class CopilotWatch {
     this.check();
   }
 
-  /** Something it shows changed outside the transcript (a password prompt): show it now. */
-  update(): void {
-    this.check();
-  }
-
   /** The bot was clicked: open Copilot; a stop is now seen. */
   open(): void {
     if (this.lastKey) this.seen.add(this.lastKey);
@@ -78,7 +77,18 @@ export class CopilotWatch {
     const needs = copilotNeeds(lines, now);
     this.lastKey = needs?.key;
     const light = lines.length ? copilotLight(lines, now, this.seen) : 'idle';
-    const secret = this.secret();
+    const secretKey = copilotAsksSecret(lines, now);
+    const secret = secretKey !== undefined;
+    if (secretKey && !this.told.has(secretKey)) {
+      this.told.add(secretKey);
+      remember(this.told, this.seen);
+      const SHOW = '到終端機輸入';
+      void vscode.window
+        .showWarningMessage('Copilot 跑的指令可能在等你輸入密碼。', SHOW)
+        .then((pick) => {
+          if (pick === SHOW) vscode.window.activeTerminal?.show(false);
+        });
+    }
     const said = copilotSaid(lines, now);
     const shown = JSON.stringify([light, secret, said]);
     if (shown !== this.shown) {

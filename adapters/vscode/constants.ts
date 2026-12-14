@@ -177,9 +177,6 @@ export const AGENT_NOTES_FILE = 'agent-notes.json';
 export const COPILOT_SAID_MAX_CHARS = 500;
 export const COPILOT_DOING_MAX_CHARS = 160;
 
-/** Terminal output kept per command to spot a password prompt at its end. */
-export const SECRET_PROMPT_TAIL_CHARS = 300;
-
 /** Copilot's user-level hook file we keep (in ~/.copilot/hooks/), our script, and the events it writes. */
 export const COPILOT_HOOKS_FILE = 'pixel-agents.json';
 export const COPILOT_HOOK_SCRIPT_FILE = 'copilot-hook.py';
@@ -196,5 +193,5 @@ export const COPILOT_STOP_NOTE_WINDOW_MS = 3 * 60 * 60 * 1000;
 /** Finished records kept (archived conclusions, sent whiteboard notes): only the newest this many. */
 export const DONE_RECORDS_KEPT = 3;
 
-/** Watch terminals for password prompts (the Copilot bot's red "!"). Off: suspected of the window running out of memory. */
-export const TERMINAL_SECRETS_ENABLED = false;
+/** A Copilot terminal command that logs in somewhere (ssh, sudo...) still running after this long most likely waits for a password. */
+export const COPILOT_SECRET_WAIT_SEC = 4;

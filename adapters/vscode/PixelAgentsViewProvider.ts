@@ -103,7 +103,6 @@ import {
   LAYOUT_REVISION_KEY,
   SEND_MESSAGE_STATUS,
 } from './constants.js';
-import { TERMINAL_SECRETS_ENABLED } from './constants.js';
 import { installCopilotHooks } from './copilotHooks.js';
 import { CopilotWatch } from './copilotWatch.js';
 import { CopilotWindow } from './copilotWindow.js';
@@ -114,7 +113,6 @@ import { Notebook } from './notebook.js';
 import { type Delivery, Outbox, replyHow } from './outbox.js';
 import { RemoteOffice } from './remoteOffice.js';
 import { liveSessionName, relayToSession, runningSessions, sessionNamed } from './sessionRelay.js';
-import { TerminalSecrets } from './terminalSecrets.js';
 import { VscodeTerminalAdapter } from './vscodeTerminalAdapter.js';
 import { Whiteboard } from './whiteboard.js';
 
@@ -151,7 +149,6 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private outbox: Outbox | null = null;
   /** Tells the user when Copilot waits for permission or has stopped. */
   private copilotWatch: CopilotWatch | null = null;
-  private terminalSecrets: TerminalSecrets | null = null;
   /** Messages between chats on different machines (send/), handed over by themselves. */
   private mailroom: Mailroom | null = null;
   private readonly agentNotes = new AgentNotes();
@@ -271,16 +268,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     );
     this.copilotWindow.start();
     this.copilotWatch = new CopilotWatch(this.store, path.join(userDir, 'workspaceStorage'));
-    // Off until the window OOM is ruled out: reading every terminal command's
-    // output (execution.read) is the prime suspect
-    if (TERMINAL_SECRETS_ENABLED)
-      this.terminalSecrets = new TerminalSecrets(
-        (terminal) => [...this.store.values()].some((a) => a.terminalRef === terminal),
-        () => this.copilotWatch?.update(),
-      );
     installCopilotHooks();
     this.copilotWatch.onStopped = (key, words) => this.copilotWindow?.copilotStopped(key, words);
-    this.copilotWatch.secret = () => this.terminalSecrets?.waiting ?? false;
     this.copilotWatch.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
     this.outbox.start();
@@ -1825,7 +1814,6 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.copilotWindow?.dispose();
     this.outbox?.dispose();
     this.copilotWatch?.dispose();
-    this.terminalSecrets?.dispose();
     this.mailroom?.dispose();
     this.conclusions?.dispose();
     this.store.off('broadcast', this.onSendMessage);

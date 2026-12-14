@@ -1,28 +1,43 @@
 import { describe, expect, it } from 'vitest';
 
-import { copilotSaid } from '../../adapters/vscode/copilotState.js';
-import { asksForSecret } from '../../adapters/vscode/secretPrompt.js';
+import { copilotAsksSecret, copilotSaid } from '../../adapters/vscode/copilotState.js';
 
-describe('asksForSecret', () => {
+describe('copilotAsksSecret', () => {
+  const start = (command: string, ts = '2026-12-14T02:00:00Z', toolName = 'run_in_terminal') =>
+    JSON.stringify({
+      type: 'tool.execution_start',
+      id: 'rec-1',
+      timestamp: ts,
+      data: { toolName, arguments: { command } },
+    });
+  const at = (sec: number) => Date.parse('2026-12-14T02:00:00Z') + sec * 1000;
+
   it.each([
-    'dc00user@host password: ',
-    '[sudo] password for jerica: ',
-    "Enter passphrase for key '/home/u/.ssh/id_ed25519': ",
-    '\x1b[1mPassword:\x1b[0m ',
-    'Verification code: ',
-    '請輸入密碼：',
-  ])('spots %j', (out) => {
-    expect(asksForSecret(`running...\n${out}`)).toBe(true);
+    'ssh dc00user@host',
+    'scp a.tar user@host:/tmp/',
+    'sudo systemctl restart x',
+    'cd /srv && sudo -u app ls',
+    'mysql -u root -p mydb',
+  ])('a login command still running: %j', (command) => {
+    expect(copilotAsksSecret([start(command)], at(5))).toBe('rec-1');
   });
 
-  it.each([
-    'Password changed successfully.\n$ ',
-    'password: ok\nnext line',
-    'checking password policy: done\n',
-    'building...\n',
-    'hotplug: ',
-  ])('leaves %j alone', (out) => {
-    expect(asksForSecret(out)).toBe(false);
+  it('not before a few seconds have passed', () => {
+    expect(copilotAsksSecret([start('ssh host')], at(1))).toBeUndefined();
+  });
+
+  it.each(['ls -la', 'echo sshd is fine', 'npm run build'])('other commands: %j', (command) => {
+    expect(copilotAsksSecret([start(command)], at(30))).toBeUndefined();
+  });
+
+  it('not once it finished, nor for other tools', () => {
+    const done = JSON.stringify({
+      type: 'tool.execution_complete',
+      id: 'rec-2',
+      timestamp: '2026-12-14T02:00:03Z',
+    });
+    expect(copilotAsksSecret([start('ssh host'), done], at(30))).toBeUndefined();
+    expect(copilotAsksSecret([start('ssh host', undefined, 'read_file')], at(30))).toBeUndefined();
   });
 });
 

@@ -2,6 +2,7 @@ import {
   COPILOT_DOING_MAX_CHARS,
   COPILOT_IDLE_SEC,
   COPILOT_SAID_MAX_CHARS,
+  COPILOT_SECRET_WAIT_SEC,
   COPILOT_STOPPED_SHOWN_SEC,
   COPILOT_STUCK_TOOL_SEC,
 } from './constants.js';
@@ -169,4 +170,37 @@ export function lastWords(lines: string[]): { text: string; at: number } | undef
     }
   }
   return undefined;
+}
+
+/** Commands that ask for a password or passphrase in the terminal. */
+const LOGIN_COMMAND =
+  /(^|[\s;&|(])(ssh|scp|sftp|sudo|su|passwd|rsync|ssh-add|ssh-copy-id|kinit|docker login|mysql\s[^|;&]*-p)(\s|$)/;
+
+/**
+ * Copilot most likely waits for the user to type a password: the last thing
+ * it did is a terminal command that logs in somewhere (ssh, scp, sudo...),
+ * started a few seconds ago and not finished. Told by its own records (our
+ * hooks write them at once), never by reading terminal output: watching every
+ * command's output made the VS Code window run out of memory. Undefined when
+ * not; else that record's key.
+ */
+export function copilotAsksSecret(lines: string[], now: number): string | undefined {
+  const last = lines[lines.length - 1];
+  if (!last) return undefined;
+  try {
+    const r = JSON.parse(last) as {
+      type?: string;
+      id?: string;
+      timestamp?: string;
+      data?: { toolName?: string; arguments?: { command?: unknown } };
+    };
+    if (r.type !== 'tool.execution_start' || !r.id) return undefined;
+    if (!/terminal/i.test(r.data?.toolName ?? '')) return undefined;
+    const command = r.data?.arguments?.command;
+    if (typeof command !== 'string' || !LOGIN_COMMAND.test(command)) return undefined;
+    const ageSec = (now - Date.parse(r.timestamp ?? '')) / 1000;
+    return ageSec >= COPILOT_SECRET_WAIT_SEC ? r.id : undefined;
+  } catch {
+    return undefined;
+  }
 }
