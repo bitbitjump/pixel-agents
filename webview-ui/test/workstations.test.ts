@@ -24,7 +24,7 @@ import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog, getCatalogEntry } from '../src/office/layout/furnitureCatalog.js';
 import { layoutToSeats } from '../src/office/layout/layoutSerializer.js';
-import { pairWorkstations } from '../src/office/layout/workstations.js';
+import { pairWorkstations, seatsAtDesks } from '../src/office/layout/workstations.js';
 import type { OfficeLayout, PlacedFurniture, SpriteData } from '../src/office/types.js';
 import { TileType } from '../src/office/types.js';
 
@@ -70,6 +70,7 @@ beforeAll(() => {
       mirrorSide: true,
     }),
     asset('SOFA_FRONT', 'chairs', 2, 1, { groupId: 'SOFA', orientation: 'front' }),
+    asset('COFFEE_TABLE', 'desks', 2, 2),
   ];
   const sprites = Object.fromEntries(
     catalog.map((a) => [a.id, a.id === 'PC_FRONT_ON_1' ? ON_SPRITE : OFF_SPRITE]),
@@ -210,5 +211,35 @@ describe('an agent starting work takes a computer', () => {
     office.addAgent(worker, 0, 0, sofa, true);
     assert.equal(office.setAgentActive(worker, true), false);
     assert.equal(office.characters.get(worker)!.seatId, sofa);
+  });
+});
+
+describe('sofas are for resting', () => {
+  test('a sofa at a coffee table is never a seat at a desk', () => {
+    const furniture: PlacedFurniture[] = [
+      { uid: 'coffee', type: 'COFFEE_TABLE', col: 4, row: 3 },
+      { uid: 'sofa', type: 'SOFA_FRONT', col: 4, row: 2 },
+      { uid: 'chair', type: 'CUSHIONED_CHAIR_FRONT', col: 6, row: 3 },
+    ];
+    const seats = layoutToSeats(furniture);
+    const atDesks = seatsAtDesks(seats, furniture, getCatalogEntry);
+    for (const uid of seats.keys()) {
+      if (uid.startsWith('sofa')) assert.ok(!atDesks.has(uid), `${uid} counted as a desk seat`);
+    }
+  });
+
+  test('an idle agent finds the sofa by the coffee table to rest on', () => {
+    const office = new OfficeState(
+      layout([
+        { uid: 'coffee', type: 'COFFEE_TABLE', col: 4, row: 3 },
+        { uid: 'sofa', type: 'SOFA_FRONT', col: 4, row: 2 },
+      ]),
+    );
+    office.addAgent(1, 0, 0, undefined, true);
+    const ch = office.characters.get(1)!;
+    ch.seatId = null;
+    for (const seat of office.seats.values()) seat.assigned = false;
+    const spot = office.loungeSpot(ch);
+    assert.ok(spot && spot.seat.uid.startsWith('sofa'));
   });
 });

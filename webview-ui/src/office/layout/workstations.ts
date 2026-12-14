@@ -144,12 +144,20 @@ export function seatsAtDesks(
       }
     }
   }
+  // A sofa is a place to rest even at a table (the lounge's coffee table)
+  const sofas = new Set(furniture.filter((f) => isSofa(f.type)).map((f) => f.uid));
   const out = new Set<string>();
   for (const [uid, seat] of seats) {
+    if (sofas.has(uid.split(':')[0])) continue;
     const { dCol, dRow } = facingOffset(seat.facingDir);
     if (deskTiles.has(key(seat.seatCol + dCol, seat.seatRow + dRow))) out.add(uid);
   }
   return out;
+}
+
+/** Sofas (any rotation): resting seats, never a seat at a desk. */
+export function isSofa(type: string): boolean {
+  return type === 'SOFA' || type.startsWith('SOFA_');
 }
 
 /** Electronics that are never a workstation: the phone agents wait at for
