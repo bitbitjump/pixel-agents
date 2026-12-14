@@ -85,3 +85,19 @@ describe('Copilot hook records', () => {
     expect(todoProgress([])).toBe('');
   });
 });
+
+describe('lastWords', () => {
+  it('is the newest reply with text', async () => {
+    const { lastWords } = await import('../../adapters/vscode/copilotState.js');
+    const msg = (content: string, ts: string) =>
+      JSON.stringify({ type: 'assistant.message', timestamp: ts, data: { content } });
+    expect(
+      lastWords([
+        msg('先向你確認', '2026-12-14T03:13:34Z'),
+        msg('', '2026-12-14T03:13:40Z'),
+        JSON.stringify({ type: 'assistant.turn_end', timestamp: '2026-12-14T03:13:41Z' }),
+      ]),
+    ).toEqual({ text: '先向你確認', at: Date.parse('2026-12-14T03:13:34Z') });
+    expect(lastWords([])).toBeUndefined();
+  });
+});

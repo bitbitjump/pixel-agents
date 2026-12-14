@@ -15,7 +15,7 @@ import {
   COPILOT_TAIL_BYTES,
   COPILOT_TRANSCRIPTS_DIR,
 } from './constants.js';
-import { copilotLight, copilotNeeds, copilotSaid } from './copilotState.js';
+import { copilotLight, copilotNeeds, copilotSaid, lastWords } from './copilotState.js';
 
 /**
  * Keeps an eye on Copilot (the user's other agent) so it isn't forgotten: the
@@ -30,6 +30,8 @@ export class CopilotWatch {
   private shown: string | null = null;
   /** Whether a terminal waits for a password (TerminalSecrets). */
   secret: () => boolean = () => false;
+  /** Copilot stopped (CopilotWindow.copilotStopped sends its words on by pigeon). */
+  onStopped?: (key: string, words: { text: string; at: number } | undefined) => void;
   /** Waits already told, and stops the user has looked at (by record). */
   private told = new Set<string>(remembered().told);
   private seen = new Set<string>(remembered().seen);
@@ -83,6 +85,7 @@ export class CopilotWatch {
       this.shown = shown;
       this.store.broadcast({ type: 'copilotState', state: light, secret, said });
     }
+    if (needs?.kind === 'stopped') this.onStopped?.(needs.key, lastWords(lines));
     if (light !== 'waiting' || !needs || this.told.has(needs.key)) return;
     this.told.add(needs.key);
     remember(this.told, this.seen);

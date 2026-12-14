@@ -275,6 +275,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       () => this.copilotWatch?.update(),
     );
     installCopilotHooks();
+    this.copilotWatch.onStopped = (key, words) => this.copilotWindow?.copilotStopped(key, words);
     this.copilotWatch.secret = () => this.terminalSecrets?.waiting ?? false;
     this.copilotWatch.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));

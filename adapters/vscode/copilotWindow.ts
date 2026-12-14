@@ -70,8 +70,35 @@ export class CopilotWindow {
     const session = agentId === undefined ? undefined : this.store.get(agentId)?.sessionId;
     if (!session) return;
     this.waiters = this.waiters.filter((w) => w.title !== title);
-    this.waiters.push({ session, title });
+    this.waiters.push({ session, title, at: Date.now() });
     this.saveWaiters();
+  }
+
+  /**
+   * Copilot stopped (done, or asking something) without writing the drop box:
+   * the pigeon carries its last words to the agent waiting for the newest
+   * note anyway, once per stop. That agent keeps waiting for the final report.
+   */
+  copilotStopped(key: string, words: { text: string; at: number } | undefined): void {
+    const waiter = this.waiters[this.waiters.length - 1];
+    if (!waiter || !words || waiter.stop === key) return;
+    // Said before the note went (or a note from before notes were timed: the
+    // user may have handed that over already)
+    if (waiter.at === undefined || words.at < waiter.at) return;
+    const file = replyPath(waiter.title);
+    if (fs.existsSync(file)) return; // Copilot wrote its report: that goes
+    waiter.stop = key;
+    this.saveWaiters();
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        file,
+        `${STOPPED_MARK}\nCopilot 停下來了，但沒寫回信箱。它最後說：\n\n${words.text}\n`,
+      );
+    } catch (e) {
+      console.warn('[Pixel Agents] Window: could not write the stop note', e);
+    }
+    this.refresh();
   }
 
   /** The waiters whose reply has come, as the agents they are now (ids change across reloads). */
@@ -174,14 +201,19 @@ export class CopilotWindow {
     const name = this.store.get(waiter.id)?.title ?? `Agent ${waiter.id}`;
     let how: string;
     try {
+      const stopped = body.startsWith(STOPPED_MARK);
       how = await this.deliver(
         waiter.id,
-        `[窗戶] Copilot 回覆了你貼在白板的「${waiter.title}」，讀完再接著做：\n\n${body}`,
+        stopped
+          ? `[窗戶] Copilot 做你貼在白板的「${waiter.title}」做到一半停下來了（可能在問使用者），讀完判斷要不要提醒使用者：\n\n${body.slice(STOPPED_MARK.length).trim()}`
+          : `[窗戶] Copilot 回覆了你貼在白板的「${waiter.title}」，讀完再接著做：\n\n${body}`,
       );
     } catch {
       return; // stays in the drop box: tried again next round
     }
-    this.discard(waiter.title);
+    // Words from a stop, not the final report: the agent keeps waiting for that
+    if (body.startsWith(STOPPED_MARK)) this.removeReply(waiter.title);
+    else this.discard(waiter.title);
     if (how === 'input') {
       void vscode.window.showInformationMessage(
         `Copilot 對「${waiter.title}」的回覆已放進「${name}」的輸入框，到那裡按 Enter 送出。`,
@@ -191,6 +223,16 @@ export class CopilotWindow {
         `Copilot 對「${waiter.title}」的回覆已複製到剪貼簿，請到「${name}」的聊天室貼上送出。`,
       );
     }
+  }
+
+  /** Out of the drop box only: its agent still waits for the final report. */
+  private removeReply(title: string): void {
+    try {
+      fs.rmSync(replyPath(title), { force: true });
+    } catch {
+      // gone already
+    }
+    this.refresh();
   }
 
   /** The reply is taken (or not wanted): out of the drop box, nobody waits for it. */
@@ -314,7 +356,14 @@ interface Waiter {
   session: string;
   /** The note's title: its reply comes as replies/<title>.md. */
   title: string;
+  /** When the note went to Copilot (ms). */
+  at?: number;
+  /** The Copilot stop already sent on for this note (copilotStopped), so it goes once. */
+  stop?: string;
 }
+
+/** First line of a reply the office wrote for Copilot (it stopped without one): not its final report. */
+const STOPPED_MARK = '<!-- pixel-agents: copilot stopped -->';
 
 function waitersPath(): string {
   return path.join(os.homedir(), '.pixel-agents', COPILOT_WAITERS_FILE);

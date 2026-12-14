@@ -151,3 +151,22 @@ export function todoProgress(
   const now = todos.find((t) => t.status === 'in-progress' || t.status === 'in_progress');
   return `待辦 ${done}/${todos.length}${now?.title ? `：正在「${now.title}」` : ''}`;
 }
+
+/** Copilot's last words: its newest reply text, and when. */
+export function lastWords(lines: string[]): { text: string; at: number } | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const r = JSON.parse(lines[i]) as {
+        type?: string;
+        timestamp?: string;
+        data?: { content?: unknown };
+      };
+      if (r.type !== 'assistant.message' || typeof r.data?.content !== 'string') continue;
+      const text = r.data.content.trim();
+      if (text) return { text, at: Date.parse(r.timestamp ?? '') || 0 };
+    } catch {
+      // a cut line
+    }
+  }
+  return undefined;
+}
