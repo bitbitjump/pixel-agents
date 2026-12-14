@@ -138,6 +138,8 @@ export class CopilotWindow {
       return;
     }
     await this.notebook.show(`Copilot：${title}`, `# Copilot 的回覆：${title}\n\n${body}\n`);
+    // Its agent is taking it already (handOverSettled): only shown
+    if (this.handing.has(title)) return;
     const waiter = this.waitingFor([title])[0];
     if (!waiter) {
       this.discard(title); // nobody waits for it: read is done
@@ -154,11 +156,15 @@ export class CopilotWindow {
       return;
     }
     if (pick !== '交給它') return; // closed: the pigeon stays, ask again next click
+    // Handed over on its own while the question was open
+    if (this.handing.has(title) || !fs.existsSync(file)) return;
     const how = await this.deliver(
       waiter.id,
       `[窗戶] Copilot 回覆了你貼在白板的「${title}」，讀完再接著做：\n\n${body}`,
     );
-    this.discard(title); // the agent's message carries the reply now
+    // The agent's message carries the reply now (unless Copilot wrote more meanwhile)
+    if (replyHolds(title, body)) this.discard(title);
+    else this.refresh();
     if (how === 'sent' || how === 'relayed')
       void vscode.window.showInformationMessage(`已交給「${name}」。`);
     else if (how === 'mailed') {
@@ -215,8 +221,11 @@ export class CopilotWindow {
     } catch {
       return; // stays in the drop box: tried again next round
     }
+    // Copilot may have written (more of) its report while this was delivered:
+    // that stays in the drop box and goes on its own once settled
+    if (!replyHolds(waiter.title, body)) this.refresh();
     // Words from a stop, not the final report: the agent keeps waiting for that
-    if (body.startsWith(STOPPED_MARK)) this.removeReply(waiter.title);
+    else if (body.startsWith(STOPPED_MARK)) this.removeReply(waiter.title);
     else this.discard(waiter.title);
     if (how === 'input') {
       void vscode.window.showInformationMessage(
@@ -390,6 +399,15 @@ interface Waiter {
 
 /** First line of a reply the office wrote for Copilot (it stopped without one): not its final report. */
 const STOPPED_MARK = '<!-- pixel-agents: copilot stopped -->';
+
+/** The drop box still holds exactly what was read (Copilot hasn't written since). */
+function replyHolds(title: string, body: string): boolean {
+  try {
+    return fs.readFileSync(replyPath(title), 'utf8').trim() === body;
+  } catch {
+    return false;
+  }
+}
 
 function waitersPath(): string {
   return path.join(os.homedir(), '.pixel-agents', COPILOT_WAITERS_FILE);
