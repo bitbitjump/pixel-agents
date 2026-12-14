@@ -32,6 +32,8 @@ export function sendDir(): string {
 export class Mailroom {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listed = '';
+  /** What the user said an agent is for (agent-notes.json), listed beside its name. */
+  noteOf?: (id: number) => string | undefined;
 
   constructor(
     private readonly store: AgentStateStore,
@@ -51,13 +53,14 @@ export class Mailroom {
   }
 
   /** Everyone in the office: their name (what "給：" takes), machine and state. */
-  agents(): Array<{ name: string; host?: string; status: string }> {
+  agents(): Array<{ name: string; host?: string; status: string; note?: string }> {
     return [...this.store.entries()]
       .filter(([id]) => id > 0)
       .map(([id, a]) => ({
         name: this.session(id),
         host: a.remoteHost,
         status: a.turnActive ? '忙' : '閒',
+        note: this.noteOf?.(id),
       }));
   }
 
@@ -156,7 +159,9 @@ export class Mailroom {
       '',
       '跟 ListAgents 列不到的（在別台電腦）傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。',
       '',
-      ...this.agents().map((a) => `- ${a.name}（${a.host ?? '這台'}，${a.status}）`),
+      ...this.agents().map(
+        (a) => `- ${a.name}（${a.host ?? '這台'}，${a.status}）${a.note ? `：${a.note}` : ''}`,
+      ),
     ];
     const text = `${lines.join('\n')}\n`;
     if (text === this.listed) return;

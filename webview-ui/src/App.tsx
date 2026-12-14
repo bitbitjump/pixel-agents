@@ -849,6 +849,9 @@ function App() {
               statusFor={terminalDrawer.statusFor}
               onSelect={handleCardSelect}
               onClose={handleCloseAgent}
+              onDefine={
+                isBrowserRuntime ? undefined : (id) => transport.send({ type: 'defineAgent', id })
+              }
               onReorder={officeReadOnly ? undefined : saveCardOrder}
               trailing={
                 terminalAvailable && terminalAgentIds.length > 0 ? (

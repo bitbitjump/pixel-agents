@@ -169,3 +169,6 @@ export const IDLE_RECONCILE_MS = 10_000;
 /** Copilot states already told / looked at (survives a hot swap), and how many are kept. */
 export const COPILOT_SEEN_FILE = 'copilot-seen.json';
 export const COPILOT_SEEN_KEEP = 50;
+
+/** What the user said about each session in the office (name, description), by session id. */
+export const AGENT_NOTES_FILE = 'agent-notes.json';

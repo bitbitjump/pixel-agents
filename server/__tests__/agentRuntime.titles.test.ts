@@ -69,6 +69,21 @@ describe('AgentRuntime -- conversation titles on labels', () => {
     expect(store.get(3)?.title).toBe('多 agent 監控');
   });
 
+  it('a name given in the office wins over the title, and the title comes back when it is cleared', () => {
+    const { store, sent } = start();
+    append({ type: 'ai-title', aiTitle: 'Fix the parser', sessionId: 'sess-title' });
+    let named: string | undefined = '前端小幫手';
+    runtime!.titleOverride = () => named;
+    runtime!.refreshAgentTitles();
+    runtime!.refreshAgentTitles();
+    expect(sent).toEqual([{ type: 'agentTitle', id: 3, title: '前端小幫手' }]);
+    expect(store.get(3)?.title).toBe('前端小幫手');
+
+    named = undefined;
+    runtime!.refreshAgentTitles();
+    expect(sent.at(-1)).toEqual({ type: 'agentTitle', id: 3, title: 'Fix the parser' });
+  });
+
   it('sends nothing for an untitled conversation', () => {
     const { sent } = start();
     runtime!.refreshAgentTitles();

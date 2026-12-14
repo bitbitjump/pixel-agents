@@ -1,4 +1,7 @@
+import { useSyncExternalStore } from 'react';
+
 import { CARD_CONTEXT_BAR_HEIGHT_PX, CARD_MUGSHOT_CROP_TOP_ROW } from '../constants.js';
+import { agentNote, agentTitle, subscribeAgentNotes } from '../office/agentTitles.js';
 import { ContextBar } from '../office/ContextBar.js';
 import { contextLeft, useAgentContextUsed } from '../office/contextGauge.js';
 import type { CardVariant, CloseMode } from './cardBar.js';
@@ -46,6 +49,8 @@ interface AgentCardProps {
   close?: CloseMode;
   onSelect: (agentId: number) => void;
   onClose: (agentId: number) => void;
+  /** Right-click: define the agent (character, name, description); VS Code only. */
+  onDefine?: (agentId: number) => void;
 }
 
 /** One agent's card in the terminal sidebar — mug shot beside a
@@ -59,13 +64,24 @@ export function AgentCard({
   close = 'shown',
   onSelect,
   onClose,
+  onDefine,
 }: AgentCardProps) {
   const contextUsed = useAgentContextUsed(agentId);
+  const note = useSyncExternalStore(subscribeAgentNotes, () => agentNote(agentId));
+  const name = agentTitle(agentId) ?? `Agent ${agentId}`;
   return (
     <div
       className={`group relative pointer-events-auto flex items-stretch gap-1 p-1 cursor-pointer border-2 shrink-0 ${CARD_VARIANT[variant]}`}
       onClick={() => onSelect(agentId)}
-      title={`Agent ${agentId}`}
+      onContextMenu={
+        onDefine
+          ? (e) => {
+              e.preventDefault();
+              onDefine(agentId);
+            }
+          : undefined
+      }
+      title={note ? `${name}\n${note}` : name}
     >
       <CharacterMugShot
         palette={appearance.palette}

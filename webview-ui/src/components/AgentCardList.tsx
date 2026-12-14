@@ -30,6 +30,8 @@ interface AgentCardListProps {
   statusFor: (agentId: number) => TabStatus | null;
   onSelect: (agentId: number) => void;
   onClose: (agentId: number) => void;
+  /** Right-click on a card: define its agent (VS Code only). */
+  onDefine?: (agentId: number) => void;
   /** Drawn after the cards, in the same scroller (the desktop terminal's hide ribbon). */
   trailing?: ReactNode;
 }
@@ -54,6 +56,7 @@ export function AgentCardList({
   statusFor,
   onSelect,
   onClose,
+  onDefine,
   trailing,
 }: AgentCardListProps) {
   const reorder = useCardReorder({
@@ -101,6 +104,7 @@ export function AgentCardList({
               close={closeMode(variant, closeOnlyWhenActive)}
               onSelect={onSelect}
               onClose={onClose}
+              onDefine={onDefine}
             />
           </div>
         );

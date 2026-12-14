@@ -498,11 +498,24 @@ export class AgentRuntime {
    * changed, so a /rename shows on the character's label. Teammates carry
    * their own name and are skipped.
    */
+  /** The name the user gave a session in the office, if any (VS Code: agent-notes.json). */
+  titleOverride?: (sessionId: string) => string | undefined;
+
   refreshAgentTitles(): void {
     if (!this.provider.conversationTitle) return;
     const live = new Set<string>();
     for (const [id, agent] of this.store) {
-      if (agent.leadAgentId !== undefined || !agent.jsonlFile) continue;
+      if (agent.leadAgentId !== undefined) continue;
+      // A name the user gave it in the office wins over the conversation's title
+      const named = agent.sessionId ? this.titleOverride?.(agent.sessionId) : undefined;
+      if (named) {
+        if (agent.title !== named) {
+          agent.title = named;
+          this.store.broadcast({ type: 'agentTitle', id, title: named });
+        }
+        continue;
+      }
+      if (!agent.jsonlFile) continue;
       live.add(agent.jsonlFile);
       let stat: fs.Stats;
       try {

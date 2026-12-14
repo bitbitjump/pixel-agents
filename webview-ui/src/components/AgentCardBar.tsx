@@ -17,6 +17,8 @@ interface AgentCardBarProps {
   statusFor: (agentId: number) => TabStatus | null;
   onSelect: (agentId: number) => void;
   onClose: (agentId: number) => void;
+  /** Right-click on a card: define its agent (VS Code only). */
+  onDefine?: (agentId: number) => void;
   /** Persist a dragged order; absent in a read-only office. */
   onReorder?: (order: number[]) => void;
   /** Drawn right below the cards (the terminal's hide ribbon). */
@@ -46,6 +48,7 @@ export function AgentCardBar({
   statusFor,
   onSelect,
   onClose,
+  onDefine,
   onReorder,
   trailing,
 }: AgentCardBarProps) {
@@ -62,6 +65,7 @@ export function AgentCardBar({
       statusFor={statusFor}
       onSelect={onSelect}
       onClose={onClose}
+      onDefine={onDefine}
       trailing={trailing}
     />
   );

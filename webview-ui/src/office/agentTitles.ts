@@ -15,4 +15,27 @@ export function agentTitle(id: number): string | undefined {
 
 export function clearAgentTitle(id: number): void {
   titles.delete(id);
+  if (notes.delete(id)) for (const l of noteListeners) l();
+}
+
+/**
+ * What the user said each agent is for (its card shows it on hover). Cards
+ * re-render on a change through useAgentNote.
+ */
+const notes = new Map<number, string>();
+const noteListeners = new Set<() => void>();
+
+export function setAgentNote(id: number, note: string): void {
+  if (note) notes.set(id, note);
+  else notes.delete(id);
+  for (const l of noteListeners) l();
+}
+
+export function agentNote(id: number): string | undefined {
+  return notes.get(id);
+}
+
+export function subscribeAgentNotes(listener: () => void): () => void {
+  noteListeners.add(listener);
+  return () => noteListeners.delete(listener);
 }

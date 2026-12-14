@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import type { StateAdapter } from '../../core/src/adapter.js';
-import { rosterPick } from '../../core/src/paletteUtils.js';
+import { repeatFor, rosterPick } from '../../core/src/paletteUtils.js';
 import type { HookProvider } from '../../core/src/provider.js';
 import { buildAgentDiagnostics } from '../../server/src/agentDiagnostics.js';
 import { agentCreatedMessage } from '../../server/src/agentMessages.js';
@@ -38,6 +38,7 @@ import {
   handleCharacterProfilesClientMessage,
   watchCharacterProfiles,
 } from '../../server/src/characterProfilesPersistence.js';
+import { getCharacterProfiles } from '../../server/src/characterProfilesStore.js';
 import {
   getHooksConsent,
   getHooksEnabled,
@@ -81,6 +82,7 @@ import {
   sendExistingAgents,
   sendLayout,
 } from './agentManager.js';
+import { AgentNotes } from './agentNotes.js';
 import { deliverToChatTab, revealClaudeChatTab } from './claudeChatTab.js';
 import { Conclusions } from './conclusions.js';
 import {
@@ -148,6 +150,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private copilotWatch: CopilotWatch | null = null;
   /** Messages between chats on different machines (send/), handed over by themselves. */
   private mailroom: Mailroom | null = null;
+  private readonly agentNotes = new AgentNotes();
 
   // Global session scanning dismissal tracking
   private globalDismissedFiles = new Set<string>();
@@ -239,6 +242,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
 
     // Create shared runtime (owns timer Maps, scanners, hook handler, dismissal tracker)
     this.runtime = new AgentRuntime(this.store, claudeProvider);
+    this.runtime.titleOverride = (sessionId) => this.agentNotes.get(sessionId).name;
     this.restoreOffice();
     // Claude's own record of who is idle settles turn ends the office missed
     this.idleCheck = setInterval(() => {
@@ -272,6 +276,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (name) => this.agentNamed(name),
       (id) => this.addressOf(id),
     );
+    this.mailroom.noteOf = (id) => {
+      const sessionId = this.store.get(id)?.sessionId;
+      return sessionId ? this.agentNotes.get(sessionId).note : undefined;
+    };
     this.mailroom.start();
     if (this.remoteOffice) this.remoteOffice.agentList = () => this.mailroom?.agents() ?? [];
     this.conclusions = new Conclusions(this.store, this.notebook, async (id, text) => {
@@ -647,6 +655,87 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
    * the turn and keeps the conversation. A chat-tab session has no terminal
    * and Claude Code offers no command to interrupt it, so it is only told so.
    */
+  /** An agent card was right-clicked: change its character, its name in the
+   *  office, or what it is for (kept by session in agent-notes.json). */
+  private async defineAgent(id: number): Promise<void> {
+    const agent = this.store.get(id);
+    if (!agent) return;
+    const sessionId = agent.sessionId;
+    const known = sessionId ? this.agentNotes.get(sessionId) : {};
+    const shown = known.name || agent.title || `Agent ${id}`;
+    const choice = await vscode.window.showQuickPick(
+      [
+        { label: '換造型', description: '從角色名單挑一個', what: 'look' as const },
+        {
+          label: '改名字',
+          description: known.name ? `現在：${known.name}` : '只改辦公室裡顯示的名字',
+          what: 'name' as const,
+        },
+        { label: '寫角色說明', description: known.note ?? '它負責什麼', what: 'note' as const },
+      ],
+      { title: `定義「${shown}」` },
+    );
+    if (!choice) return;
+    if (choice.what === 'look') {
+      const profiles = getCharacterProfiles();
+      const count = getPaletteCount();
+      const items = Array.from({ length: count }, (_, palette) => ({
+        label: profiles[palette]?.name || `角色 ${palette + 1}`,
+        description: palette === agent.palette ? '現在穿的' : undefined,
+        palette,
+      }));
+      const pick = await vscode.window.showQuickPick(items, {
+        title: `「${shown}」要換成哪個角色？`,
+      });
+      if (!pick || !this.store.get(id) || pick.palette === agent.palette) return;
+      const worn = [...this.store.entries()]
+        .filter(([other]) => other !== id)
+        .map(([, a]) => ({ palette: a.palette ?? -1, repeat: a.repeat }));
+      agent.palette = pick.palette;
+      agent.repeat = repeatFor(pick.palette, worn);
+      this.store.broadcast({
+        type: 'agentLookChanged',
+        id,
+        palette: agent.palette,
+        repeat: agent.repeat,
+      });
+      return;
+    }
+    if (!sessionId) {
+      void vscode.window.showWarningMessage('這個小人沒有對應的聊天室，名字和說明存不起來。');
+      return;
+    }
+    if (choice.what === 'name') {
+      const name = await vscode.window.showInputBox({
+        title: `「${shown}」在辦公室裡叫什麼？`,
+        prompt:
+          '只改辦公室裡的名牌，不動 Claude 的對話標題。留空＝用回對話標題。傳話時新舊名字都認得。',
+        value: known.name ?? '',
+      });
+      if (name === undefined) return;
+      this.agentNotes.set(sessionId, 'name', name);
+      this.runtime.refreshAgentTitles();
+      return;
+    }
+    const note = await vscode.window.showInputBox({
+      title: `「${shown}」負責什麼？`,
+      prompt:
+        '滑到它的頭像上看得到，也會寫進 ~/.pixel-agents/agents.md 給別的聊天室看。留空＝刪掉。',
+      value: known.note ?? '',
+    });
+    if (note === undefined) return;
+    this.agentNotes.set(sessionId, 'note', note);
+    this.store.broadcast({ type: 'agentNote', id, note: note.trim() });
+  }
+
+  /** Every agent's description, for an office that just (re)loaded. */
+  private sendAgentNotes(): void {
+    for (const [id, agent] of this.store.entries()) {
+      const note = agent.sessionId ? this.agentNotes.get(agent.sessionId).note : undefined;
+      if (note) void this.webview?.postMessage({ type: 'agentNote', id, note });
+    }
+  }
+
   private async confirmInterrupt(id: number): Promise<void> {
     const agent = this.store.get(id);
     if (!agent) return;
@@ -1020,6 +1109,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         void this.startMeeting(message.ids);
       } else if (message.type === 'pairAgents') {
         void this.pairAgents(message.fromId, message.toId);
+      } else if (message.type === 'defineAgent') {
+        void this.defineAgent(message.id);
       } else if (message.type === 'interruptAgent') {
         void this.confirmInterrupt(message.id);
       } else if (message.type === 'closeAgent') {
@@ -1394,6 +1485,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
                 sendLayout(this.webview, this.defaultLayout);
                 // Send agent statuses AFTER layoutLoaded so characters exist when messages arrive
                 sendCurrentAgentStatuses(this.store, this.webview);
+                this.sendAgentNotes();
                 this.startLayoutWatcher();
               }
               return;
@@ -1453,6 +1545,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             sendLayout(this.webview, this.defaultLayout);
             // Send agent statuses AFTER layoutLoaded so characters exist when messages arrive
             sendCurrentAgentStatuses(this.store, this.webview);
+            this.sendAgentNotes();
             this.memoryShelf?.refresh(true);
             this.whiteboard?.refresh(true);
             this.copilotWindow?.refresh(true);

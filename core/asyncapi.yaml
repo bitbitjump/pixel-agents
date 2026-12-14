@@ -85,6 +85,8 @@ components:
         - $ref: '#/components/schemas/AgentSelected'
         - $ref: '#/components/schemas/ExistingAgents'
         - $ref: '#/components/schemas/AgentTitle'
+        - $ref: '#/components/schemas/AgentNote'
+        - $ref: '#/components/schemas/AgentLookChanged'
         - $ref: '#/components/schemas/MemoryShelf'
         - $ref: '#/components/schemas/WhiteboardNotes'
         - $ref: '#/components/schemas/CopilotMail'
@@ -153,6 +155,7 @@ components:
         - $ref: '#/components/schemas/LaunchAgent'
         - $ref: '#/components/schemas/FocusAgent'
         - $ref: '#/components/schemas/InterruptAgent'
+        - $ref: '#/components/schemas/DefineAgent'
         - $ref: '#/components/schemas/PairAgents'
         - $ref: '#/components/schemas/OpenMemory'
         - $ref: '#/components/schemas/OpenWhiteboard'
@@ -317,6 +320,34 @@ components:
           type: integer
         title:
           type: string
+
+    AgentNote:
+      description: The user's description of an agent (its role); empty = none. Shown on its card.
+      type: object
+      additionalProperties: false
+      required: [type, id, note]
+      properties:
+        type:
+          const: agentNote
+        id:
+          type: integer
+        note:
+          type: string
+
+    AgentLookChanged:
+      description: The user gave an agent another character (VS Code only); the office wears it and saves its seats.
+      type: object
+      additionalProperties: false
+      required: [type, id, palette, repeat]
+      properties:
+        type:
+          const: agentLookChanged
+        id:
+          type: integer
+        palette:
+          type: integer
+        repeat:
+          type: integer
 
     AgentCompacting:
       description: An agent's conversation is being compacted (true), or that finished (false).
@@ -1439,6 +1470,19 @@ components:
       properties:
         type:
           const: interruptAgent
+        id:
+          type: integer
+
+    DefineAgent:
+      description: >-
+        An agent card was right-clicked: let the user change its character,
+        its name in the office or its description (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, id]
+      properties:
+        type:
+          const: defineAgent
         id:
           type: integer
 

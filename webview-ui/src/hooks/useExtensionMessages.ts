@@ -8,7 +8,7 @@ import { startOfficeSync } from '../characters/officeSprites.js';
 import { cardOrderOf } from '../components/cardBar.js';
 import { ASK_USER_STATUS, ASK_USER_TOOL, SEND_MESSAGE_SAID } from '../constants.js';
 import { playDoneSound, playPermissionSound, setSoundEnabled } from '../notificationSound.js';
-import { clearAgentTitle, setAgentTitle } from '../office/agentTitles.js';
+import { clearAgentTitle, setAgentNote, setAgentTitle } from '../office/agentTitles.js';
 import { clearAgentContextUsed, setAgentContextUsed } from '../office/contextGauge.js';
 import type { ExistingAgentMeta, PendingAgent } from '../office/engine/existingAgents.js';
 import {
@@ -442,6 +442,13 @@ export function useExtensionMessages(
         os.setMemoryCount(msg.count as number, msg.books ?? []);
       } else if (msg.type === 'agentTitle') {
         setAgentTitle(msg.id as number, msg.title as string);
+      } else if (msg.type === 'agentNote') {
+        setAgentNote(msg.id as number, msg.note as string);
+      } else if (msg.type === 'agentLookChanged') {
+        // The user gave it another character (right-click on its card)
+        os.setAgentLook(msg.id as number, msg.palette as number, msg.repeat as number);
+        saveAgentSeats(os);
+        setAgents((prev) => [...prev]); // redraw the cards' mug shots
       } else if (msg.type === 'agentCreated') {
         const id = msg.id as number;
         setAgentTitle(id, msg.title as string | undefined);

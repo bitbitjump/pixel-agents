@@ -410,6 +410,8 @@ export class RemoteOffice {
     const agent = id !== undefined ? this.store.get(id) : undefined;
     if (id === undefined || !agent) return;
     agent.remoteHost = host;
+    // A name the user gave it in the office wins (the runtime keeps it shown)
+    if (this.runtime.titleOverride?.(sessionId)) return;
     if (title && agent.title !== title) {
       agent.title = title;
       this.store.broadcast({ type: 'agentTitle', id, title });

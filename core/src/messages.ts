@@ -14,6 +14,8 @@ export type ServerMessage =
   | AgentSelected
   | ExistingAgents
   | AgentTitle
+  | AgentNote
+  | AgentLookChanged
   | MemoryShelf
   | WhiteboardNotes
   | CopilotMail
@@ -70,6 +72,7 @@ export type ClientMessage =
   | LaunchAgent
   | FocusAgent
   | InterruptAgent
+  | DefineAgent
   | PairAgents
   | OpenMemory
   | OpenWhiteboard
@@ -158,13 +161,26 @@ export interface AgentTitle {
   title: string;
 }
 
+export interface AgentNote {
+  type: 'agentNote';
+  id: number;
+  note: string;
+}
+
+export interface AgentLookChanged {
+  type: 'agentLookChanged';
+  id: number;
+  palette: number;
+  repeat: number;
+}
+
 export interface MemoryShelf {
   type: 'memoryShelf';
   count: number;
-  books?: AnonymousSchema_37[];
+  books?: AnonymousSchema_44[];
 }
 
-export interface AnonymousSchema_37 {
+export interface AnonymousSchema_44 {
   name: string;
   path: string;
 }
@@ -187,10 +203,10 @@ export interface OutboxCalls {
 
 export interface CopilotState {
   type: 'copilotState';
-  state: AnonymousSchema_49;
+  state: AnonymousSchema_56;
 }
 
-export type AnonymousSchema_49 = 'idle' | 'working' | 'waiting' | 'stopped';
+export type AnonymousSchema_56 = 'idle' | 'working' | 'waiting' | 'stopped';
 
 export interface Conclusions {
   type: 'conclusions';
@@ -625,6 +641,11 @@ export interface FocusAgent {
 
 export interface InterruptAgent {
   type: 'interruptAgent';
+  id: number;
+}
+
+export interface DefineAgent {
+  type: 'defineAgent';
   id: number;
 }
 
