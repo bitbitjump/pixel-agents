@@ -176,3 +176,39 @@ describe('a PC turns on only while its own seat is worked at', () => {
     assert.equal(bottomPcOn(office), false);
   });
 });
+
+describe('an agent starting work takes a computer', () => {
+  test('every computer taken: it trades seats with an agent resting at one', () => {
+    const office = new OfficeState(layout(RED_ROOM));
+    const pcSeats = [...office.seatWorkstations.keys()];
+    const sofa = [...office.seats.keys()].find((uid) => !office.seatWorkstations.has(uid))!;
+    pcSeats.forEach((seat, i) => {
+      office.addAgent(i + 1, 0, 0, seat, true);
+      office.restAgent(i + 1);
+    });
+    const worker = pcSeats.length + 1;
+    office.addAgent(worker, 0, 0, sofa, true);
+    assert.equal(office.characters.get(worker)!.seatId, sofa);
+
+    assert.equal(office.setAgentActive(worker, true), true);
+    const taken = office.characters.get(worker)!.seatId!;
+    assert.ok(office.seatWorkstations.has(taken));
+    const traded = [...office.characters.values()].find((c) => c.id !== worker && c.seatId === sofa);
+    assert.ok(traded, 'the resting agent got the sofa');
+    assert.equal(pcSeats[traded!.id - 1], taken);
+  });
+
+  test('no trade with agents that are working too', () => {
+    const office = new OfficeState(layout(RED_ROOM));
+    const pcSeats = [...office.seatWorkstations.keys()];
+    const sofa = [...office.seats.keys()].find((uid) => !office.seatWorkstations.has(uid))!;
+    pcSeats.forEach((seat, i) => {
+      office.addAgent(i + 1, 0, 0, seat, true);
+      office.setAgentActive(i + 1, true);
+    });
+    const worker = pcSeats.length + 1;
+    office.addAgent(worker, 0, 0, sofa, true);
+    assert.equal(office.setAgentActive(worker, true), false);
+    assert.equal(office.characters.get(worker)!.seatId, sofa);
+  });
+});

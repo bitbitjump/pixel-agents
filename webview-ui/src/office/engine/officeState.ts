@@ -1378,7 +1378,34 @@ export class OfficeState {
         best = seat;
       }
     }
-    if (!best) return false;
+    // Every computer taken: trade seats with an agent resting at one, so the
+    // ones working sit at the computers and the resting one gets the chair
+    // without (a meeting table, a sofa) or stands.
+    if (!best) {
+      let holder: Character | null = null;
+      for (const other of this.characters.values()) {
+        if (other === ch || other.isSubagent || other.isActive || other.errand) continue;
+        const seat = other.seatId ? this.seats.get(other.seatId) : undefined;
+        if (!seat || !this.seatWorkstations.has(seat.uid)) continue;
+        const d = Math.abs(seat.seatCol - ch.tileCol) + Math.abs(seat.seatRow - ch.tileRow);
+        if (d < bestDist) {
+          bestDist = d;
+          best = seat;
+          holder = other;
+        }
+      }
+      if (!best || !holder) return false;
+      holder.seatId = ch.seatId;
+      holder.loungeSeatId = null;
+      if (holder.state === CharacterState.TYPE) {
+        holder.state = CharacterState.IDLE;
+        holder.frame = 0;
+        holder.frameTimer = 0;
+      }
+      holder.path = [];
+      holder.moveProgress = 0;
+      ch.seatId = null; // its old seat now belongs to the holder
+    }
     if (ch.seatId) {
       const old = this.seats.get(ch.seatId);
       if (old) old.assigned = false;
