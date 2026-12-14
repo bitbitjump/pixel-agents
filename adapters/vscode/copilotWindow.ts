@@ -15,6 +15,7 @@ import {
   COPILOT_STOP_NOTE_WINDOW_MS,
   COPILOT_TRANSCRIPTS_DIR,
   COPILOT_WAITERS_FILE,
+  WHITEBOARD_SENT_DIR,
 } from './constants.js';
 import type { Notebook } from './notebook.js';
 
@@ -247,6 +248,7 @@ export class CopilotWindow {
     }
     // Kept, marked done: the newest note stays known (a stop must not go to an older one)
     for (const w of this.waiters) if (w.title === title) w.done = true;
+    removeSentNote(title);
     this.saveWaiters();
     this.refresh();
   }
@@ -323,6 +325,24 @@ export class CopilotWindow {
 }
 
 /** The drop box Copilot writes its final report to, one file per note. */
+/** The note itself, filed in whiteboard/sent/ when it went: answered, it goes too. */
+function removeSentNote(title: string): void {
+  const sent = path.join(os.homedir(), '.pixel-agents', WHITEBOARD_DIR, WHITEBOARD_SENT_DIR);
+  try {
+    for (const f of fs.readdirSync(sent)) {
+      // <ISO stamp>-<title>.md, the stamp's ':' and '.' made '-'
+      if (
+        /^\d{4}-\d{2}-\d{2}T[\d-]+Z-/.test(f) &&
+        f.replace(/^\d{4}-\d{2}-\d{2}T[\d-]+Z-/, '') === `${title}.md`
+      ) {
+        fs.rmSync(path.join(sent, f), { force: true });
+      }
+    }
+  } catch {
+    // no sent folder
+  }
+}
+
 export function repliesDir(): string {
   return path.join(os.homedir(), '.pixel-agents', WHITEBOARD_DIR, COPILOT_REPLIES_DIR);
 }

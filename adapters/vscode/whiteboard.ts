@@ -8,11 +8,13 @@ import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import {
   CHAT_AGENT_MODE,
   CHAT_OPEN_COMMAND,
+  DONE_RECORDS_KEPT,
   WHITEBOARD_POLL_MS,
   WHITEBOARD_SENT_DIR,
 } from './constants.js';
 import { replyInstruction } from './copilotWindow.js';
 import { agentThatWrote } from './fileAuthor.js';
+import { keepNewest } from './keepNewest.js';
 
 /**
  * The whiteboard: a Claude agent pins an operation text for the user's other
@@ -150,6 +152,7 @@ export class Whiteboard {
       fs.mkdirSync(sentDir, { recursive: true });
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
       fs.renameSync(path.join(dir, note), path.join(sentDir, `${stamp}-${note}`));
+      keepNewest(sentDir, DONE_RECORDS_KEPT);
     } catch (e) {
       console.warn('[Pixel Agents] Whiteboard: could not file the sent note', e);
     }

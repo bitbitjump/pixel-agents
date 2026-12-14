@@ -103,6 +103,7 @@ import {
   LAYOUT_REVISION_KEY,
   SEND_MESSAGE_STATUS,
 } from './constants.js';
+import { TERMINAL_SECRETS_ENABLED } from './constants.js';
 import { installCopilotHooks } from './copilotHooks.js';
 import { CopilotWatch } from './copilotWatch.js';
 import { CopilotWindow } from './copilotWindow.js';
@@ -270,10 +271,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     );
     this.copilotWindow.start();
     this.copilotWatch = new CopilotWatch(this.store, path.join(userDir, 'workspaceStorage'));
-    this.terminalSecrets = new TerminalSecrets(
-      (terminal) => [...this.store.values()].some((a) => a.terminalRef === terminal),
-      () => this.copilotWatch?.update(),
-    );
+    // Off until the window OOM is ruled out: reading every terminal command's
+    // output (execution.read) is the prime suspect
+    if (TERMINAL_SECRETS_ENABLED)
+      this.terminalSecrets = new TerminalSecrets(
+        (terminal) => [...this.store.values()].some((a) => a.terminalRef === terminal),
+        () => this.copilotWatch?.update(),
+      );
     installCopilotHooks();
     this.copilotWatch.onStopped = (key, words) => this.copilotWindow?.copilotStopped(key, words);
     this.copilotWatch.secret = () => this.terminalSecrets?.waiting ?? false;

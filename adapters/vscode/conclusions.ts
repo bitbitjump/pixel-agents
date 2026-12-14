@@ -11,8 +11,10 @@ import {
   CONCLUSIONS_POLL_MS,
   CONCLUSIONS_REPLY_SUFFIX,
   CONCLUSIONS_SEEN_FILE,
+  DONE_RECORDS_KEPT,
 } from './constants.js';
 import { agentThatWrote } from './fileAuthor.js';
+import { keepNewest } from './keepNewest.js';
 import type { Notebook } from './notebook.js';
 
 /** Hands a message to an agent (terminal, chat tab or remote mailbox); says where it went. */
@@ -112,7 +114,7 @@ export class Conclusions {
     type Item = vscode.QuickPickItem & { name?: string };
     const archiveButton: vscode.QuickInputButton = {
       iconPath: new vscode.ThemeIcon('archive'),
-      tooltip: '歸檔（收起來，不再放在桌上）',
+      tooltip: `歸檔（只留最新 ${DONE_RECORDS_KEPT} 份）`,
     };
     const items: Item[] = ordered.map((f) => {
       const todo = needsUser(read(path.join(dir(), f.name)));
@@ -194,18 +196,24 @@ export class Conclusions {
     await this.notebook.show(`結論：${topic}`, text);
     const answer = await vscode.window.showInputBox({
       title: `回覆「${topic}」`,
-      prompt:
-        '寫下你的意見，他們會再討論一次、更新結論（留空按 Enter＝看過了不回；Esc＝晚點再說，便利貼留著）',
+      prompt: `寫下你的意見，他們會再討論一次、更新結論（留空按 Enter＝看過了不回，收進歸檔、只留最新 ${DONE_RECORDS_KEPT} 份；Esc＝晚點再說，便利貼留著）`,
       ignoreFocusOut: true,
     });
     // The note comes off once the user has answered (or said "read, no answer"
     // with an empty box); closing the box with Esc leaves it for later
     if (answer === undefined) return;
+    const reply = answer.trim();
+    // Read, nothing to add: the discussion is over, its record put away
+    if (!reply) {
+      archive(name);
+      delete this.seen[name];
+      writeSeen(this.seen);
+      this.refresh();
+      return;
+    }
     this.seen[name] = mtime;
     writeSeen(this.seen);
     this.refresh();
-    const reply = answer.trim();
-    if (!reply) return;
     const replyFile = path.join(dir(), `${topic}${CONCLUSIONS_REPLY_SUFFIX}`);
     try {
       fs.writeFileSync(replyFile, `${reply}\n`);
@@ -335,12 +343,13 @@ function archiveDir(): string {
   return path.join(dir(), CONCLUSIONS_ARCHIVE_DIR);
 }
 
-/** Put a conclusion away: out of the notebook, kept in conclusions/archive/. */
+/** Done with a conclusion: off the notebook into conclusions/archive/, which keeps only the newest few. */
 function archive(name: string): void {
   try {
     fs.mkdirSync(archiveDir(), { recursive: true });
     fs.renameSync(path.join(dir(), name), freeName(archiveDir(), name));
     fs.rmSync(path.join(dir(), `${topicOf(name)}${CONCLUSIONS_REPLY_SUFFIX}`), { force: true });
+    keepNewest(archiveDir(), DONE_RECORDS_KEPT);
   } catch (e) {
     void vscode.window.showErrorMessage(`歸檔失敗：${String(e)}`);
   }

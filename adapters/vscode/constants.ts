@@ -192,3 +192,9 @@ export const COPILOT_REPLY_SETTLE_MS = 30_000;
 
 /** Copilot stopping this long after a note went is taken as other work: no pigeon for it. */
 export const COPILOT_STOP_NOTE_WINDOW_MS = 3 * 60 * 60 * 1000;
+
+/** Finished records kept (archived conclusions, sent whiteboard notes): only the newest this many. */
+export const DONE_RECORDS_KEPT = 3;
+
+/** Watch terminals for password prompts (the Copilot bot's red "!"). Off: suspected of the window running out of memory. */
+export const TERMINAL_SECRETS_ENABLED = false;
