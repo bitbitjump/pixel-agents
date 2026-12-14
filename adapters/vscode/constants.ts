@@ -189,3 +189,6 @@ export const COPILOT_EVENTS_TAIL_BYTES = 64 * 1024;
 
 /** A Copilot reply in the drop box is handed to the agent waiting for it once unchanged this long. */
 export const COPILOT_REPLY_SETTLE_MS = 30_000;
+
+/** Copilot stopping this long after a note went is taken as other work: no pigeon for it. */
+export const COPILOT_STOP_NOTE_WINDOW_MS = 3 * 60 * 60 * 1000;

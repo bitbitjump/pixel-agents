@@ -12,6 +12,7 @@ import {
   COPILOT_POLL_MS,
   COPILOT_REPLIES_DIR,
   COPILOT_REPLY_SETTLE_MS,
+  COPILOT_STOP_NOTE_WINDOW_MS,
   COPILOT_TRANSCRIPTS_DIR,
   COPILOT_WAITERS_FILE,
 } from './constants.js';
@@ -81,7 +82,9 @@ export class CopilotWindow {
    */
   copilotStopped(key: string, words: { text: string; at: number } | undefined): void {
     const waiter = this.waiters[this.waiters.length - 1];
-    if (!waiter || !words || waiter.stop === key) return;
+    if (!waiter || waiter.done || !words || waiter.stop === key) return;
+    // Long after the note, Copilot is likely on something else
+    if (waiter.at !== undefined && words.at - waiter.at > COPILOT_STOP_NOTE_WINDOW_MS) return;
     // Said before the note went (or a note from before notes were timed: the
     // user may have handed that over already)
     if (waiter.at === undefined || words.at < waiter.at) return;
@@ -105,7 +108,7 @@ export class CopilotWindow {
   private waitingFor(titles: string[]): Array<Waiter & { id: number }> {
     const out: Array<Waiter & { id: number }> = [];
     for (const w of this.waiters) {
-      if (!titles.includes(w.title)) continue;
+      if (w.done || !titles.includes(w.title)) continue;
       for (const [id, agent] of this.store.entries()) {
         if (agent.sessionId === w.session) out.push({ ...w, id });
       }
@@ -242,7 +245,8 @@ export class CopilotWindow {
     } catch (e) {
       console.warn('[Pixel Agents] Window: could not remove the reply', e);
     }
-    this.waiters = this.waiters.filter((w) => w.title !== title);
+    // Kept, marked done: the newest note stays known (a stop must not go to an older one)
+    for (const w of this.waiters) if (w.title === title) w.done = true;
     this.saveWaiters();
     this.refresh();
   }
@@ -360,6 +364,8 @@ interface Waiter {
   at?: number;
   /** The Copilot stop already sent on for this note (copilotStopped), so it goes once. */
   stop?: string;
+  /** Its final report was taken or thrown away: nobody waits any more. */
+  done?: boolean;
 }
 
 /** First line of a reply the office wrote for Copilot (it stopped without one): not its final report. */
