@@ -11,6 +11,7 @@ import {
   COPILOT_MAX_WAITERS,
   COPILOT_POLL_MS,
   COPILOT_REPLIES_DIR,
+  COPILOT_REPLY_SETTLE_MS,
   COPILOT_TRANSCRIPTS_DIR,
   COPILOT_WAITERS_FILE,
 } from './constants.js';
@@ -24,9 +25,10 @@ import type { Notebook } from './notebook.js';
  * (Copilot's own transcript only records a turn when the next one starts, so
  * a finished reply would show up there only after the user's next message).
  * While a reply sits there the pigeon waits at the window, and the agent that
- * pinned the note walks over. Clicking the window shows the reply; handed to
- * that agent (it goes into its message), thrown away, or read with nobody
- * waiting, the file is deleted and the pigeon flies off.
+ * pinned the note walks over and takes it itself once the file has settled
+ * (it goes into its chat). A reply nobody waits for stays until the user
+ * clicks the window and reads it; then the file is deleted and the pigeon
+ * flies off.
  */
 export class CopilotWindow {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -54,6 +56,7 @@ export class CopilotWindow {
   /** Tell the office whether a reply waits, and who waits for it; `force` re-sends. */
   refresh(force = false): void {
     const titles = replyTitles();
+    this.handOverSettled(titles);
     const ids = this.waitingFor(titles).map((w) => w.id);
     const waiting = titles.length > 0;
     const key = `${waiting}:${ids.join(',')}`;
@@ -138,6 +141,54 @@ export class CopilotWindow {
     } else {
       void vscode.window.showInformationMessage(
         `回覆已複製到剪貼簿，請到「${name}」的聊天室貼上送出。`,
+      );
+    }
+  }
+
+  /** Replies being handed over (so a slow delivery isn't started twice). */
+  private handing = new Set<string>();
+
+  /**
+   * The agent that waits for a reply takes it itself: once the reply file has
+   * stopped changing (Copilot often writes a draft, then the full report),
+   * it goes into that agent's chat and leaves the drop box. Only a delivery
+   * that needs the user (left in an input box or the clipboard) is told.
+   */
+  private handOverSettled(titles: string[]): void {
+    for (const waiter of this.waitingFor(titles)) {
+      if (this.handing.has(waiter.title)) continue;
+      let body: string;
+      try {
+        const file = replyPath(waiter.title);
+        if (Date.now() - fs.statSync(file).mtimeMs < COPILOT_REPLY_SETTLE_MS) continue;
+        body = fs.readFileSync(file, 'utf8').trim();
+      } catch {
+        continue;
+      }
+      this.handing.add(waiter.title);
+      void this.handOver(waiter, body).finally(() => this.handing.delete(waiter.title));
+    }
+  }
+
+  private async handOver(waiter: Waiter & { id: number }, body: string): Promise<void> {
+    const name = this.store.get(waiter.id)?.title ?? `Agent ${waiter.id}`;
+    let how: string;
+    try {
+      how = await this.deliver(
+        waiter.id,
+        `[窗戶] Copilot 回覆了你貼在白板的「${waiter.title}」，讀完再接著做：\n\n${body}`,
+      );
+    } catch {
+      return; // stays in the drop box: tried again next round
+    }
+    this.discard(waiter.title);
+    if (how === 'input') {
+      void vscode.window.showInformationMessage(
+        `Copilot 對「${waiter.title}」的回覆已放進「${name}」的輸入框，到那裡按 Enter 送出。`,
+      );
+    } else if (how !== 'sent' && how !== 'relayed' && how !== 'mailed') {
+      void vscode.window.showInformationMessage(
+        `Copilot 對「${waiter.title}」的回覆已複製到剪貼簿，請到「${name}」的聊天室貼上送出。`,
       );
     }
   }

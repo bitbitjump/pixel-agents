@@ -43,6 +43,12 @@ export function copilotNeeds(lines: string[], now: number): CopilotState | undef
   if (!last?.timestamp || !last.id) return undefined;
   const ageSec = (now - Date.parse(last.timestamp)) / 1000;
   if (!Number.isFinite(ageSec)) return undefined;
+  // From our hooks (copilotHookScript): told outright, no waiting to be sure
+  if (last.type === 'permission.request') {
+    return { key: last.id, kind: 'tool', tool: '要你同意', ageSec };
+  }
+  if (last.type === 'agent.stop') return { key: last.id, kind: 'stopped', ageSec };
+  if (last.type === 'session.end') return undefined;
   if (last.type === 'tool.execution_start') {
     if (ageSec < COPILOT_STUCK_TOOL_SEC) return undefined;
     const tool = typeof last.data?.toolName === 'string' ? last.data.toolName : undefined;
@@ -91,6 +97,7 @@ export function copilotLight(
 export function copilotSaid(lines: string[], now: number): string {
   let said: { text: string; at: number } | undefined;
   let doing: { text: string; at: number } | undefined;
+  let todos: Array<{ status?: string; title?: string }> | undefined;
   for (const line of lines) {
     let r: { type?: string; timestamp?: string; data?: Record<string, unknown> };
     try {
@@ -104,6 +111,7 @@ export function copilotSaid(lines: string[], now: number): string {
       if (text) said = { text, at };
     } else if (r.type === 'tool.execution_start') {
       const args = (r.data?.arguments ?? {}) as Record<string, unknown>;
+      if (Array.isArray(args.todoList)) todos = args.todoList as typeof todos;
       const what =
         (typeof args.explanation === 'string' && args.explanation) ||
         (typeof args.command === 'string' && args.command) ||
@@ -129,5 +137,17 @@ export function copilotSaid(lines: string[], now: number): string {
   if (doing && (!said || doing.at > said.at)) {
     parts.push(`之後在做（${ago(doing.at)}）：${cut(doing.text, COPILOT_DOING_MAX_CHARS)}`);
   }
+  const progress = todoProgress(todos);
+  if (progress) parts.push(progress);
   return parts.join('\n\n');
+}
+
+/** Copilot's todo list (manage_todo_list) as "待辦 4/6", with the one it is on. */
+export function todoProgress(
+  todos: Array<{ status?: string; title?: string }> | undefined,
+): string {
+  if (!todos || todos.length === 0) return '';
+  const done = todos.filter((t) => t.status === 'completed').length;
+  const now = todos.find((t) => t.status === 'in-progress' || t.status === 'in_progress');
+  return `待辦 ${done}/${todos.length}${now?.title ? `：正在「${now.title}」` : ''}`;
 }

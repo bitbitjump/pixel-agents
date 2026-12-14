@@ -61,3 +61,27 @@ describe('copilotSaid', () => {
     expect(copilotSaid([], now)).toBe('');
   });
 });
+
+describe('Copilot hook records', () => {
+  it('a hook agentStop means stopped at once, a permission ask means waiting at once', async () => {
+    const { copilotNeeds } = await import('../../adapters/vscode/copilotState.js');
+    const now = Date.parse('2026-12-14T02:00:05Z');
+    const rec = (type: string) =>
+      JSON.stringify({ type, id: `hook-${type}`, timestamp: '2026-12-14T02:00:00Z', data: {} });
+    expect(copilotNeeds([rec('agent.stop')], now)?.kind).toBe('stopped');
+    expect(copilotNeeds([rec('permission.request')], now)?.kind).toBe('tool');
+    expect(copilotNeeds([rec('session.end')], now)).toBeUndefined();
+  });
+
+  it('todo progress names the one in progress', async () => {
+    const { todoProgress } = await import('../../adapters/vscode/copilotState.js');
+    expect(
+      todoProgress([
+        { status: 'completed', title: 'A' },
+        { status: 'in-progress', title: 'B' },
+        { status: 'not-started', title: 'C' },
+      ]),
+    ).toBe('待辦 1/3：正在「B」');
+    expect(todoProgress([])).toBe('');
+  });
+});

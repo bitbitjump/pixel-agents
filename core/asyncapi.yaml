@@ -87,6 +87,7 @@ components:
         - $ref: '#/components/schemas/AgentTitle'
         - $ref: '#/components/schemas/AgentNote'
         - $ref: '#/components/schemas/AgentLookChanged'
+        - $ref: '#/components/schemas/EditCharacter'
         - $ref: '#/components/schemas/MemoryShelf'
         - $ref: '#/components/schemas/WhiteboardNotes'
         - $ref: '#/components/schemas/CopilotMail'
@@ -333,6 +334,17 @@ components:
           type: integer
         note:
           type: string
+
+    EditCharacter:
+      description: Open the Characters view on this character (an agent card's right-click, VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, palette]
+      properties:
+        type:
+          const: editCharacter
+        palette:
+          type: integer
 
     AgentLookChanged:
       description: The user gave an agent another character (VS Code only); the office wears it and saves its seats.

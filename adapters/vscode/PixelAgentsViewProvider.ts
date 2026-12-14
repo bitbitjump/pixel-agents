@@ -103,6 +103,7 @@ import {
   LAYOUT_REVISION_KEY,
   SEND_MESSAGE_STATUS,
 } from './constants.js';
+import { installCopilotHooks } from './copilotHooks.js';
 import { CopilotWatch } from './copilotWatch.js';
 import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
@@ -273,6 +274,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (terminal) => [...this.store.values()].some((a) => a.terminalRef === terminal),
       () => this.copilotWatch?.update(),
     );
+    installCopilotHooks();
     this.copilotWatch.secret = () => this.terminalSecrets?.waiting ?? false;
     this.copilotWatch.start();
     this.outbox = new Outbox(this.store, this.notebook, (id, text) => this.deliver(id, text));
@@ -672,7 +674,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const shown = known.name || agent.title || `Agent ${id}`;
     const choice = await vscode.window.showQuickPick(
       [
-        { label: '換造型', description: '從角色名單挑一個', what: 'look' as const },
+        {
+          label: '設計它的造型',
+          description: '打開角色設計，選好它穿的角色',
+          what: 'design' as const,
+        },
+        { label: '換成別的角色', description: '從角色名單挑一個', what: 'look' as const },
         {
           label: '改名字',
           description: known.name ? `現在：${known.name}` : '只改辦公室裡顯示的名字',
@@ -683,6 +690,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       { title: `定義「${shown}」` },
     );
     if (!choice) return;
+    if (choice.what === 'design') {
+      void this.webview?.postMessage({ type: 'editCharacter', palette: agent.palette ?? 0 });
+      return;
+    }
     if (choice.what === 'look') {
       const profiles = getCharacterProfiles();
       const count = getPaletteCount();

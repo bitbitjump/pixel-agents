@@ -16,6 +16,7 @@ export type ServerMessage =
   | AgentTitle
   | AgentNote
   | AgentLookChanged
+  | EditCharacter
   | MemoryShelf
   | WhiteboardNotes
   | CopilotMail
@@ -174,13 +175,18 @@ export interface AgentLookChanged {
   repeat: number;
 }
 
+export interface EditCharacter {
+  type: 'editCharacter';
+  palette: number;
+}
+
 export interface MemoryShelf {
   type: 'memoryShelf';
   count: number;
-  books?: AnonymousSchema_44[];
+  books?: AnonymousSchema_46[];
 }
 
-export interface AnonymousSchema_44 {
+export interface AnonymousSchema_46 {
   name: string;
   path: string;
 }
@@ -203,12 +209,12 @@ export interface OutboxCalls {
 
 export interface CopilotState {
   type: 'copilotState';
-  state: AnonymousSchema_56;
+  state: AnonymousSchema_58;
   secret?: boolean;
   said?: string;
 }
 
-export type AnonymousSchema_56 = 'idle' | 'working' | 'waiting' | 'stopped';
+export type AnonymousSchema_58 = 'idle' | 'working' | 'waiting' | 'stopped';
 
 export interface Conclusions {
   type: 'conclusions';

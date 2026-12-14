@@ -1,7 +1,7 @@
 /** Spotting a terminal that waits for the user to type a secret (pure: tested). */
 
 /** Terminal colours and cursor moves, which would hide a prompt's text. */
- 
+
 export const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
 
 /** A prompt for something secret, at the very end of the output (the cursor waits after it). */

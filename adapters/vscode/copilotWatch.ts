@@ -7,6 +7,8 @@ import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import {
   CHAT_OPEN_COMMAND,
   COPILOT_CHAT_DIR,
+  COPILOT_EVENTS_FILE,
+  COPILOT_EVENTS_TAIL_BYTES,
   COPILOT_POLL_MS,
   COPILOT_SEEN_FILE,
   COPILOT_SEEN_KEEP,
@@ -69,11 +71,11 @@ export class CopilotWatch {
 
   private check(): void {
     const file = newestTranscript(this.workspaceStorage);
-    const lines = file ? tail(file) : [];
+    const lines = withHookEvents(file ? tail(file) : []);
     const now = Date.now();
     const needs = copilotNeeds(lines, now);
     this.lastKey = needs?.key;
-    const light = file ? copilotLight(lines, now, this.seen) : 'idle';
+    const light = lines.length ? copilotLight(lines, now, this.seen) : 'idle';
     const secret = this.secret();
     const said = copilotSaid(lines, now);
     const shown = JSON.stringify([light, secret, said]);
@@ -120,6 +122,30 @@ function remember(told: Set<string>, seen: Set<string>): void {
   }
 }
 
+/**
+ * The transcript's records with our Copilot hooks' (copilot-events.jsonl,
+ * transcript-shaped) merged in by time: the hooks say at once what the
+ * transcript only writes later (a turn's end, a permission ask).
+ */
+function withHookEvents(lines: string[]): string[] {
+  const events = tail(
+    path.join(os.homedir(), '.pixel-agents', COPILOT_EVENTS_FILE),
+    COPILOT_EVENTS_TAIL_BYTES,
+  );
+  if (events.length === 0) return lines;
+  const at = (line: string) => {
+    try {
+      return Date.parse((JSON.parse(line) as { timestamp?: string }).timestamp ?? '') || 0;
+    } catch {
+      return 0;
+    }
+  };
+  return [...lines, ...events]
+    .map((line, i) => ({ line, i, t: at(line) }))
+    .sort((a, b) => a.t - b.t || a.i - b.i)
+    .map((x) => x.line);
+}
+
 function newestTranscript(workspaceStorage: string): string | undefined {
   let best: { file: string; mtime: number } | undefined;
   let spaces: string[] = [];
@@ -159,12 +185,12 @@ function newestTranscript(workspaceStorage: string): string | undefined {
   return best.file;
 }
 
-function tail(file: string): string[] {
+function tail(file: string, bytes = COPILOT_TAIL_BYTES): string[] {
   try {
     const fd = fs.openSync(file, 'r');
     try {
       const size = fs.fstatSync(fd).size;
-      const len = Math.min(size, COPILOT_TAIL_BYTES);
+      const len = Math.min(size, bytes);
       const buf = Buffer.alloc(len);
       fs.readSync(fd, buf, 0, len, size - len);
       return buf.toString('utf8').split('\n').filter(Boolean);

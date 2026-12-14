@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { toMajorMinor } from './changelogData.js';
+import { castStore } from './characters/castStore.js';
 import { CharactersView } from './characters/ui/CharactersView.js';
 import { AgentCardBar } from './components/AgentCardBar.js';
 import { BottomToolbar } from './components/BottomToolbar.js';
@@ -156,6 +157,16 @@ function App() {
     setIsCharactersOpen(true);
   }, []);
   const closeCharacters = useCallback(() => setIsCharactersOpen(false), []);
+  // An agent card's right-click asked to design its character (VS Code)
+  useEffect(
+    () =>
+      transport.onMessage((msg) => {
+        if (msg.type !== 'editCharacter') return;
+        castStore.select(msg.palette);
+        openCharacters();
+      }),
+    [openCharacters],
+  );
   const [isHooksInfoOpen, setIsHooksInfoOpen] = useState(false);
   const [hooksTooltipDismissed, setHooksTooltipDismissed] = useState(false);
   const [isDebugMode, setIsDebugMode] = useState(false);

@@ -179,3 +179,13 @@ export const COPILOT_DOING_MAX_CHARS = 160;
 
 /** Terminal output kept per command to spot a password prompt at its end. */
 export const SECRET_PROMPT_TAIL_CHARS = 300;
+
+/** Copilot's user-level hook file we keep (in ~/.copilot/hooks/), our script, and the events it writes. */
+export const COPILOT_HOOKS_FILE = 'pixel-agents.json';
+export const COPILOT_HOOK_SCRIPT_FILE = 'copilot-hook.py';
+export const COPILOT_EVENTS_FILE = 'copilot-events.jsonl';
+/** Hook events newer than this beside the transcript's are read with it. */
+export const COPILOT_EVENTS_TAIL_BYTES = 64 * 1024;
+
+/** A Copilot reply in the drop box is handed to the agent waiting for it once unchanged this long. */
+export const COPILOT_REPLY_SETTLE_MS = 30_000;
