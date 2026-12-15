@@ -13,6 +13,7 @@ import {
   COPILOT_REPLIES_DIR,
   COPILOT_REPLY_SETTLE_MS,
   COPILOT_STOP_NOTE_WINDOW_MS,
+  COPILOT_TAKING_STALE_MS,
   COPILOT_TRANSCRIPTS_DIR,
   COPILOT_WAITERS_FILE,
   WHITEBOARD_SENT_DIR,
@@ -46,6 +47,7 @@ export class CopilotWindow {
   ) {}
 
   start(): void {
+    restoreUnfinished();
     this.refresh();
     this.timer = setInterval(() => this.refresh(), COPILOT_POLL_MS);
   }
@@ -57,6 +59,7 @@ export class CopilotWindow {
 
   /** Tell the office whether a reply waits, and who waits for it; `force` re-sends. */
   refresh(force = false): void {
+    this.waiters = readWaiters(); // another copy of the extension may have changed them
     const titles = replyTitles();
     this.handOverSettled(titles);
     const ids = this.waitingFor(titles).map((w) => w.id);
@@ -71,7 +74,7 @@ export class CopilotWindow {
   awaitReply(title: string, agentId: number | undefined): void {
     const session = agentId === undefined ? undefined : this.store.get(agentId)?.sessionId;
     if (!session) return;
-    this.waiters = this.waiters.filter((w) => w.title !== title);
+    this.waiters = readWaiters().filter((w) => w.title !== title);
     this.waiters.push({ session, title, at: Date.now() });
     this.saveWaiters();
   }
@@ -82,6 +85,7 @@ export class CopilotWindow {
    * note anyway, once per stop. That agent keeps waiting for the final report.
    */
   copilotStopped(key: string, words: { text: string; at: number } | undefined): void {
+    this.waiters = readWaiters();
     const waiter = this.waiters[this.waiters.length - 1];
     if (!waiter || waiter.done || !words || waiter.stop === key) return;
     // Long after the note, Copilot is likely on something else
@@ -194,24 +198,32 @@ export class CopilotWindow {
   private handOverSettled(titles: string[]): void {
     for (const waiter of this.waitingFor(titles)) {
       if (this.handing.has(waiter.title)) continue;
+      const file = replyPath(waiter.title);
+      const taking = file + TAKING_SUFFIX;
       let body: string;
       try {
-        const file = replyPath(waiter.title);
         if (Date.now() - fs.statSync(file).mtimeMs < COPILOT_REPLY_SETTLE_MS) continue;
-        body = fs.readFileSync(file, 'utf8').trim();
+        // Taken out of the drop box first: only one taker gets it (another
+        // window, or the old copy of this extension while a new one takes over)
+        fs.renameSync(file, taking);
+        body = fs.readFileSync(taking, 'utf8').trim();
       } catch {
         continue;
       }
       this.handing.add(waiter.title);
-      void this.handOver(waiter, body).finally(() => this.handing.delete(waiter.title));
+      void this.handOver(waiter, body, taking).finally(() => this.handing.delete(waiter.title));
     }
   }
 
-  private async handOver(waiter: Waiter & { id: number }, body: string): Promise<void> {
+  private async handOver(
+    waiter: Waiter & { id: number },
+    body: string,
+    taking: string,
+  ): Promise<void> {
     const name = this.store.get(waiter.id)?.title ?? `Agent ${waiter.id}`;
+    const stopped = body.startsWith(STOPPED_MARK);
     let how: string;
     try {
-      const stopped = body.startsWith(STOPPED_MARK);
       how = await this.deliver(
         waiter.id,
         stopped
@@ -219,14 +231,15 @@ export class CopilotWindow {
           : `[窗戶] Copilot 回覆了你貼在白板的「${waiter.title}」，讀完再接著做：\n\n${body}`,
       );
     } catch {
-      return; // stays in the drop box: tried again next round
+      putBack(taking, replyPath(waiter.title)); // tried again next round
+      this.refresh();
+      return;
     }
-    // Copilot may have written (more of) its report while this was delivered:
-    // that stays in the drop box and goes on its own once settled
-    if (!replyHolds(waiter.title, body)) this.refresh();
-    // Words from a stop, not the final report: the agent keeps waiting for that
-    else if (body.startsWith(STOPPED_MARK)) this.removeReply(waiter.title);
-    else this.discard(waiter.title);
+    fs.rmSync(taking, { force: true });
+    // Words from a stop, not the final report: the agent keeps waiting for that.
+    // A report Copilot wrote meanwhile is a new reply in the drop box: it goes next.
+    if (stopped) this.refresh();
+    else this.markDone(waiter.title);
     if (how === 'input') {
       void vscode.window.showInformationMessage(
         `Copilot 對「${waiter.title}」的回覆已放進「${name}」的輸入框，到那裡按 Enter 送出。`,
@@ -238,16 +251,6 @@ export class CopilotWindow {
     }
   }
 
-  /** Out of the drop box only: its agent still waits for the final report. */
-  private removeReply(title: string): void {
-    try {
-      fs.rmSync(replyPath(title), { force: true });
-    } catch {
-      // gone already
-    }
-    this.refresh();
-  }
-
   /** The reply is taken (or not wanted): out of the drop box, nobody waits for it. */
   private discard(title: string): void {
     try {
@@ -255,7 +258,13 @@ export class CopilotWindow {
     } catch (e) {
       console.warn('[Pixel Agents] Window: could not remove the reply', e);
     }
-    // Kept, marked done: the newest note stays known (a stop must not go to an older one)
+    this.markDone(title);
+  }
+
+  /** Nobody waits for this note any more. Kept, marked done: the newest note
+   *  stays known (a stop must not go to an older one). */
+  private markDone(title: string): void {
+    this.waiters = readWaiters();
     for (const w of this.waiters) if (w.title === title) w.done = true;
     removeSentNote(title);
     this.saveWaiters();
@@ -399,6 +408,35 @@ interface Waiter {
 
 /** First line of a reply the office wrote for Copilot (it stopped without one): not its final report. */
 const STOPPED_MARK = '<!-- pixel-agents: copilot stopped -->';
+/** A reply being handed over (out of the drop box until delivered). */
+const TAKING_SUFFIX = '.taking';
+
+/** Back into the drop box, unless Copilot has written a newer reply there. */
+function putBack(taking: string, file: string): void {
+  try {
+    if (fs.existsSync(file)) fs.rmSync(taking, { force: true });
+    else fs.renameSync(taking, file);
+  } catch {
+    // gone
+  }
+}
+
+/** Hand-overs a closed window never finished go back into the drop box. */
+function restoreUnfinished(): void {
+  const dir = repliesDir();
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!f.endsWith(TAKING_SUFFIX)) continue;
+      const taking = path.join(dir, f);
+      // Recent ones may still be on their way (the old copy during an update);
+      // ctime: the rename's time (mtime stays the reply's)
+      if (Date.now() - fs.statSync(taking).ctimeMs < COPILOT_TAKING_STALE_MS) continue;
+      putBack(taking, taking.slice(0, -TAKING_SUFFIX.length));
+    }
+  } catch {
+    // no drop box yet
+  }
+}
 
 /** The drop box still holds exactly what was read (Copilot hasn't written since). */
 function replyHolds(title: string, body: string): boolean {
