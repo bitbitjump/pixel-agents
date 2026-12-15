@@ -5,10 +5,10 @@
 
 ## 這個 fork 新增的功能
 
-> English summary: agents now behave more like office workers (they walk to bookshelves, phones, coffee and meeting tables depending on what they are doing), new interactive furniture connects Claude Code chats with each other and with GitHub Copilot, and a few layout-editor and bug fixes. Details in [JERICA-FORK.md](JERICA-FORK.md).
+> English summary: agents now behave more like office workers (they walk to bookshelves, phones, coffee and meeting tables depending on what they are doing), new interactive furniture connects Claude Code chats with each other and with GitHub Copilot (a Copilot bot shows its state, last words and password prompts through Copilot hooks; replies are handed over automatically), right-clicking an agent card renames or restyles it, and a few layout-editor and bug fixes. Details in [JERICA-FORK.md](JERICA-FORK.md).
 
 **小人更像在上班**
-- **工作才坐電腦**：閒著會起身閒晃、去沙發休息；開始工作就回到有電腦的位子。
+- **工作才坐電腦**：閒著會起身閒晃、去沙發休息；開始工作就回到有電腦的位子，電腦都被佔了就跟正在休息的換位子。
 - **冒汗與計時**：名牌顯示這一輪做了多久；卡住太久沒動靜就冒汗。
 - **記憶書架**：小人讀寫自己的記憶檔時走到書架前翻書。滑鼠移到書上看記憶名稱，點書打開那個檔。
 - **紅色電話**：要你核准權限或回答問題時，小人走去接電話，電話會響。
@@ -21,11 +21,14 @@
 - **會議桌**：把小人拖到會議桌入座；點會議桌輸入一句話，同桌的每一位都會收到。
 - **外送箱（信件盒）**：小人想找別人討論時寫一封信，你點「查看」確認後按「集合」，被點名的小人走到會議桌開會。
 - **白板 → Copilot**：小人把要交給 GitHub Copilot 的操作寫在白板上，你按送出才會執行。
-- **窗戶與鴿子**：Copilot 做完後，白鴿帶著回信停在窗台，等回覆的小人會走去接；點窗戶看回信，再交給它。
+- **窗戶與鴿子**：Copilot 做完後，白鴿帶著回信停在窗台，等回覆的小人走去接，自己把信拿走，不用你轉交。Copilot 做到一半停下來沒寫回信，鴿子也會把它最後說的話帶過去。
+- **Copilot 小機器人**：燈號顯示 Copilot 在做事、做完或卡住等你同意；滑過去看它最後說的話和待辦進度；跑 ssh、scp、sudo 這類要密碼的指令時頭上冒紅色驚嘆號。靠 Copilot 的 hook（`~/.copilot/hooks/`）即時知道它在做什麼，不讀終端機輸出。
+- **Copilot 對話太長自動換新的**：白板送出時，目前的 Copilot 對話已經很長就先開新對話，避免對話一直變長、最後撐爆 VS Code 視窗。
 - **筆記本**：放在桌上，點它看旁邊小人最後的回覆；放在會議桌上就看這場會議的紀錄。
 
 **操作**
 - **點小人切到它的聊天室**。
+- **右鍵頭像定義小人**：在右邊那排頭像按右鍵，可以直接進角色設計、換角色、改名字、寫角色說明。
 - **抓起小人亂甩**：工作中的小人被拖離電腦，可以選擇中止它。
 - **移動畫面**：右鍵拖曳（佈置模式也可以）、方向鍵移動。
 - **可旋轉的家具**：咖啡、筆記本、信件盒都能旋轉。
@@ -34,6 +37,8 @@
 **修正**
 - hook 改用完整的 node 路徑：PATH 裡沒有 node 的機器，原本每個事件都會失敗。
 - 修正小人明明閒著卻坐在位子上流汗。
+- 修正沙發前有茶几時，沙發被當成辦公座位、閒著的小人都不坐。
+- 做完的紀錄（送出的便利貼、歸檔的結論）只留最新 3 份。
 
 <h1 align="center">
   <a href="https://github.com/pixel-agents-hq/pixel-agents/discussions">
