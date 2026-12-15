@@ -92,9 +92,12 @@ export class CopilotWatch {
       remember(this.told, this.seen);
       const SHOW = '到終端機輸入';
       void vscode.window
-        .showWarningMessage('Copilot 跑的指令可能在等你輸入密碼。', SHOW)
+        .showWarningMessage('Copilot 跑的指令在等你輸入密碼。', { modal: true }, SHOW)
         .then((pick) => {
-          if (pick === SHOW) vscode.window.activeTerminal?.show(false);
+          if (pick !== SHOW) return;
+          // Copilot's own terminal when it can be told apart, else the active one
+          const copilot = vscode.window.terminals.find((t) => /copilot/i.test(t.name));
+          (copilot ?? vscode.window.activeTerminal)?.show(false);
         });
     }
     const said = copilotSaid(lines, now);
@@ -103,7 +106,8 @@ export class CopilotWatch {
       this.shown = shown;
       this.store.broadcast({ type: 'copilotState', state: light, secret, said });
     }
-    if (needs?.kind === 'stopped') this.onStopped?.(needs.key, lastWords(lines));
+    // Stopped at a password prompt: it waits for the user, nothing to pass on
+    if (needs?.kind === 'stopped' && !secret) this.onStopped?.(needs.key, lastWords(lines));
     if (light !== 'waiting' || !needs || this.told.has(needs.key)) return;
     this.told.add(needs.key);
     remember(this.told, this.seen);

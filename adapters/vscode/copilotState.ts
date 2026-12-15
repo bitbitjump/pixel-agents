@@ -185,22 +185,41 @@ const LOGIN_COMMAND =
  * not; else that record's key.
  */
 export function copilotAsksSecret(lines: string[], now: number): string | undefined {
-  const last = lines[lines.length - 1];
-  if (!last) return undefined;
-  try {
-    const r = JSON.parse(last) as {
+  // Back from the end: todo updates and the turn's end don't count. A login
+  // command that is the last thing Copilot ran before stopping is still
+  // waiting at its password prompt (Copilot hands the terminal over and ends
+  // its turn); one still running counts after COPILOT_SECRET_WAIT_SEC.
+  let stopped = false;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    let r: {
       type?: string;
       id?: string;
       timestamp?: string;
       data?: { toolName?: string; arguments?: { command?: unknown } };
     };
-    if (r.type !== 'tool.execution_start' || !r.id) return undefined;
-    if (!/terminal/i.test(r.data?.toolName ?? '')) return undefined;
+    try {
+      r = JSON.parse(lines[i]) as typeof r;
+    } catch {
+      continue;
+    }
+    if (r.type === 'agent.stop' || r.type === 'assistant.turn_end') {
+      stopped = true;
+      continue;
+    }
+    if (r.type === 'assistant.message') continue;
+    const tool = r.data?.toolName ?? '';
+    if (r.type === 'tool.execution_complete') {
+      if (!stopped) return undefined; // it went on after this tool
+      continue; // its start says what it was
+    }
+    if (r.type !== 'tool.execution_start') return undefined;
+    if (/todo/i.test(tool)) continue;
+    if (!r.id || !/terminal/i.test(tool)) return undefined;
     const command = r.data?.arguments?.command;
     if (typeof command !== 'string' || !LOGIN_COMMAND.test(command)) return undefined;
+    if (stopped) return r.id;
     const ageSec = (now - Date.parse(r.timestamp ?? '')) / 1000;
     return ageSec >= COPILOT_SECRET_WAIT_SEC ? r.id : undefined;
-  } catch {
-    return undefined;
   }
+  return undefined;
 }

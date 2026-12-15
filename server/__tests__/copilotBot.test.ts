@@ -22,6 +22,41 @@ describe('copilotAsksSecret', () => {
     expect(copilotAsksSecret([start(command)], at(5))).toBe('rec-1');
   });
 
+  const rec = (type: string, toolName?: string) =>
+    JSON.stringify({
+      type,
+      id: `r-${type}`,
+      timestamp: '2026-12-14T02:00:01Z',
+      data: { toolName },
+    });
+
+  it('a login command Copilot left at its password prompt when it stopped', () => {
+    const lines = [
+      start('ssh -o ControlMaster=yes user@host'),
+      rec('tool.execution_complete', 'run_in_terminal'),
+      rec('tool.execution_start', 'manage_todo_list'),
+      rec('tool.execution_complete', 'manage_todo_list'),
+      rec('agent.stop'),
+    ];
+    expect(copilotAsksSecret(lines, at(2))).toBe('rec-1');
+  });
+
+  it('not when Copilot did more after the login command, then stopped', () => {
+    const lines = [
+      start('scp a user@host:/tmp/'),
+      rec('tool.execution_complete', 'run_in_terminal'),
+      rec('tool.execution_start', 'create_file'),
+      rec('tool.execution_complete', 'create_file'),
+      rec('agent.stop'),
+    ];
+    expect(copilotAsksSecret(lines, at(60))).toBeUndefined();
+  });
+
+  it('not while Copilot carries on after the login command', () => {
+    const lines = [start('ssh host'), rec('tool.execution_complete', 'run_in_terminal')];
+    expect(copilotAsksSecret(lines, at(60))).toBeUndefined();
+  });
+
   it('not before a few seconds have passed', () => {
     expect(copilotAsksSecret([start('ssh host')], at(1))).toBeUndefined();
   });
