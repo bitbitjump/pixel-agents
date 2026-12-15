@@ -25,12 +25,12 @@ import { renderFrame } from '../engine/renderer.js';
 import type { ButtonBounds } from '../engine/selectionButtons.js';
 import { selectionButtonAt as buttonAt } from '../engine/selectionButtons.js';
 import { EditTool, TILE_SIZE } from '../types.js';
+import { CopilotBubble } from './CopilotBubble.js';
 import { computeNormalModeCursor } from './officeCanvasCursor.js';
 
 /** The memory book's name shows this far from the pointer. */
 const BOOK_TIP_OFFSET_PX = 12;
 /** The Copilot bot's hover text wraps at this width. */
-const COPILOT_TIP_MAX_WIDTH_PX = 360;
 import { useCanvasTouchGestures } from './useCanvasTouchGestures.js';
 
 /**
@@ -104,13 +104,9 @@ export function OfficeCanvas({
 }: OfficeCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** The memory book under the pointer: its name shows beside it. */
-  const [bookTip, setBookTip] = useState<{
-    name: string;
-    /** A long text (Copilot's words): wrapped, not one line. */
-    wide?: boolean;
-    x: number;
-    y: number;
-  } | null>(null);
+  const [bookTip, setBookTip] = useState<{ name: string; x: number; y: number } | null>(null);
+  /** The Copilot bot under the pointer: its speech bubble shows over it. */
+  const [copilotHover, setCopilotHover] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
   // Middle-mouse pan state (imperative, no re-renders)
@@ -501,18 +497,14 @@ export function OfficeCanvas({
       const book =
         hitId === null && petId === null ? officeState.bookAt(pos.worldX, pos.worldY) : null;
       const box = containerRef.current?.getBoundingClientRect();
-      // ...or the Copilot bot: what it last said, and what it is doing since
-      const said =
-        !book && hitId === null && petId === null && officeState.copilotSaid
-          ? officeState.copilotAt(pos.worldX, pos.worldY) !== null
-            ? officeState.copilotSaid
-            : null
-          : null;
-      const tip = book?.name ?? said;
-      setBookTip(
-        tip && box
-          ? { name: tip, wide: said !== null, x: e.clientX - box.left, y: e.clientY - box.top }
+      // ...or the Copilot bot: a speech bubble over its head
+      setCopilotHover(
+        !book && hitId === null && petId === null
+          ? officeState.copilotAt(pos.worldX, pos.worldY)
           : null,
+      );
+      setBookTip(
+        book && box ? { name: book.name, x: e.clientX - box.left, y: e.clientY - box.top } : null,
       );
       if (book && canvas) canvas.style.cursor = 'pointer';
     },
@@ -919,6 +911,7 @@ export function OfficeCanvas({
     officeState.hoveredAgentId = null;
     officeState.hoveredTile = null;
     setBookTip(null);
+    setCopilotHover(null);
 
     // Reset cursor in non-edit mode so pointer doesn't get stuck after hovering a pet.
     if (!isEditMode) {
@@ -1057,11 +1050,8 @@ export function OfficeCanvas({
       />
       {bookTip && (
         <div
-          className={`absolute pointer-events-none px-4 py-2 text-sm ${
-            bookTip.wide ? 'whitespace-pre-wrap' : 'whitespace-nowrap'
-          }`}
+          className="absolute pointer-events-none px-4 py-2 text-sm whitespace-nowrap"
           style={{
-            maxWidth: bookTip.wide ? COPILOT_TIP_MAX_WIDTH_PX : undefined,
             left: bookTip.x + BOOK_TIP_OFFSET_PX,
             top: bookTip.y + BOOK_TIP_OFFSET_PX,
             background: 'var(--pixel-bg)',
@@ -1072,6 +1062,15 @@ export function OfficeCanvas({
         >
           {bookTip.name}
         </div>
+      )}
+      {copilotHover && (
+        <CopilotBubble
+          officeState={officeState}
+          uid={copilotHover}
+          container={containerRef.current}
+          zoom={zoom}
+          panRef={panRef}
+        />
       )}
     </div>
   );

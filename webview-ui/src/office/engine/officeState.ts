@@ -1872,15 +1872,22 @@ export class OfficeState {
     if (!this.copilotSecret) return [];
     const out: Array<{ x: number; y: number }> = [];
     for (const item of this.layout.furniture) {
-      if (!item.type.startsWith(COPILOT_TYPE)) continue;
-      const entry = getCatalogEntry(item.type);
-      if (!entry) continue;
-      out.push({
-        x: item.col * TILE_SIZE + (entry.sprite[0]?.length ?? TILE_SIZE) / 2,
-        y: (item.row + entry.footprintH) * TILE_SIZE - entry.sprite.length,
-      });
+      const top = this.copilotTop(item.uid);
+      if (top) out.push(top);
     }
     return out;
+  }
+
+  /** A Copilot bot's top centre, in world px (where its bubbles go). */
+  copilotTop(uid: string): { x: number; y: number } | null {
+    const item = this.layout.furniture.find((f) => f.uid === uid);
+    if (!item || !item.type.startsWith(COPILOT_TYPE)) return null;
+    const entry = getCatalogEntry(item.type);
+    if (!entry) return null;
+    return {
+      x: item.col * TILE_SIZE + (entry.sprite[0]?.length ?? TILE_SIZE) / 2,
+      y: (item.row + entry.footprintH) * TILE_SIZE - entry.sprite.length,
+    };
   }
 
   /** A Copilot bot under a world point, if any: a click there opens Copilot. */

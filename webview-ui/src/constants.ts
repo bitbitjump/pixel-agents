@@ -1009,6 +1009,12 @@ export const COPILOT_LIGHT_COLORS = {
 } as const;
 /** The red light blinks: on and off this long each. */
 export const COPILOT_BLINK_SEC = 0.6;
+/** The Copilot bot's speech bubble (on hover): one line, at most this many characters. */
+export const COPILOT_BUBBLE_MAX_CHARS = 40;
+/** …kept in step with Copilot this often while shown. */
+export const COPILOT_BUBBLE_REFRESH_MS = 500;
+/** …and this many CSS px above the bot's head. */
+export const COPILOT_BUBBLE_GAP_PX = 4;
 
 /** Tools that ARE the talking (messaging other sessions): an agent using them may sit at the meeting table. */
 export const TALK_TOOLS: ReadonlySet<string> = new Set(['SendMessage', 'ListAgents']);
