@@ -267,6 +267,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       this.notebook,
       path.join(userDir, 'workspaceStorage'),
       (id, text) => this.deliver(id, text),
+      () => this.copilotWatch?.isWorking() ?? false,
     );
     this.copilotWindow.start();
     this.copilotWatch = new CopilotWatch(this.store, path.join(userDir, 'workspaceStorage'));

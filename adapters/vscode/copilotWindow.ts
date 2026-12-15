@@ -11,6 +11,7 @@ import {
   COPILOT_MAX_WAITERS,
   COPILOT_POLL_MS,
   COPILOT_REPLIES_DIR,
+  COPILOT_REPLY_MAX_WAIT_MS,
   COPILOT_REPLY_SETTLE_MS,
   COPILOT_STOP_NOTE_WINDOW_MS,
   COPILOT_TAKING_STALE_MS,
@@ -44,6 +45,8 @@ export class CopilotWindow {
     private readonly notebook: Notebook,
     private readonly workspaceStorage: string,
     private readonly deliver: (id: number, text: string) => Promise<string>,
+    /** Copilot is still writing (CopilotWatch's green light). */
+    private readonly copilotWorking: () => boolean = () => false,
   ) {}
 
   start(): void {
@@ -113,7 +116,8 @@ export class CopilotWindow {
   private waitingFor(titles: string[]): Array<Waiter & { id: number }> {
     const out: Array<Waiter & { id: number }> = [];
     for (const w of this.waiters) {
-      if (w.done || !titles.includes(w.title)) continue;
+      // Done ones too: a later reply to the same note (a correction) goes to its author as well
+      if (!titles.includes(w.title)) continue;
       for (const [id, agent] of this.store.entries()) {
         if (agent.sessionId === w.session) out.push({ ...w, id });
       }
@@ -202,7 +206,10 @@ export class CopilotWindow {
       const taking = file + TAKING_SUFFIX;
       let body: string;
       try {
-        if (Date.now() - fs.statSync(file).mtimeMs < COPILOT_REPLY_SETTLE_MS) continue;
+        const age = Date.now() - fs.statSync(file).mtimeMs;
+        if (age < COPILOT_REPLY_SETTLE_MS) continue;
+        // Copilot still at it: the reply may be a draft of the full report
+        if (this.copilotWorking() && age < COPILOT_REPLY_MAX_WAIT_MS) continue;
         // Taken out of the drop box first: only one taker gets it (another
         // window, or the old copy of this extension while a new one takes over)
         fs.renameSync(file, taking);

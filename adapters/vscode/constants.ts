@@ -194,6 +194,8 @@ export const COPILOT_EVENTS_TAIL_BYTES = 64 * 1024;
 
 /** A Copilot reply in the drop box is handed to the agent waiting for it once unchanged this long. */
 export const COPILOT_REPLY_SETTLE_MS = 10_000;
+/** …and Copilot has stopped working, but no longer than this (it may have moved on to something else). */
+export const COPILOT_REPLY_MAX_WAIT_MS = 2 * 60_000;
 /** A hand-over still unfinished after this was cut off (window closed): the reply goes back in the drop box. */
 export const COPILOT_TAKING_STALE_MS = 10 * 60_000;
 

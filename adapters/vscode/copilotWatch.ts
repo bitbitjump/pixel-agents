@@ -41,6 +41,12 @@ export class CopilotWatch {
   private told = new Set<string>(remembered().told);
   private seen = new Set<string>(remembered().seen);
   private lastKey: string | undefined;
+  private light = 'idle';
+
+  /** Copilot is writing records right now (green light). */
+  isWorking(): boolean {
+    return this.light === 'working';
+  }
 
   constructor(
     private readonly store: AgentStateStore,
@@ -78,6 +84,7 @@ export class CopilotWatch {
     const needs = copilotNeeds(lines, now);
     this.lastKey = needs?.key;
     const light = lines.length ? copilotLight(lines, now, this.seen) : 'idle';
+    this.light = light;
     const secretKey = copilotAsksSecret(lines, now);
     const secret = secretKey !== undefined;
     if (secretKey && !this.told.has(secretKey)) {
