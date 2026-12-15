@@ -7,6 +7,7 @@ import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import {
   CHAT_OPEN_COMMAND,
   COPILOT_CHAT_DIR,
+  COPILOT_CHAT_MAX_BYTES,
   COPILOT_EVENTS_FILE,
   COPILOT_EVENTS_TAIL_BYTES,
   COPILOT_POLL_MS,
@@ -157,6 +158,16 @@ function withHookEvents(lines: string[]): string[] {
     .map((line, i) => ({ line, i, t: at(line) }))
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((x) => x.line);
+}
+
+/** Copilot's current chat has grown long enough that the next note should start a new one. */
+export function copilotChatIsLong(workspaceStorage: string): boolean {
+  const file = newestTranscript(workspaceStorage);
+  try {
+    return !!file && fs.statSync(file).size >= COPILOT_CHAT_MAX_BYTES;
+  } catch {
+    return false;
+  }
 }
 
 function newestTranscript(workspaceStorage: string): string | undefined {

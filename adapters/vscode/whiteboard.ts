@@ -7,6 +7,7 @@ import { WHITEBOARD_DIR, WHITEBOARD_STATUS_WORD } from '../../core/src/constants
 import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import {
   CHAT_AGENT_MODE,
+  CHAT_NEW_COMMAND,
   CHAT_OPEN_COMMAND,
   DONE_RECORDS_KEPT,
   WHITEBOARD_POLL_MS,
@@ -40,6 +41,8 @@ export class Whiteboard {
   constructor(
     private readonly store: AgentStateStore,
     private readonly onSent?: (title: string, authorId: number | undefined) => void,
+    /** Copilot's current chat is too long to take one more note (copilotChatIsLong). */
+    private readonly chatIsLong: () => boolean = () => false,
   ) {
     store.on('broadcast', this.onBroadcast);
   }
@@ -111,16 +114,21 @@ export class Whiteboard {
       return;
     }
     await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
+    const fresh = this.chatIsLong();
     const choice = await vscode.window.showWarningMessage(
       `把「${titleOf(note)}」送給 Copilot 執行嗎？`,
       {
         modal: true,
-        detail: '會用 Copilot 的 agent 模式開新對話，把這張便利貼的內容當成指示送出。',
+        detail: fresh
+          ? 'Copilot 目前的對話已經很長，會開一個新對話（agent 模式），把這張便利貼的內容當成指示送出。'
+          : '會送進 Copilot 目前的對話（agent 模式），把這張便利貼的內容當成指示。',
       },
       '送出',
     );
     if (choice !== '送出') return;
     try {
+      // A long chat goes on growing in the window until it can't be drawn
+      if (fresh) await vscode.commands.executeCommand(CHAT_NEW_COMMAND);
       await vscode.commands.executeCommand(CHAT_OPEN_COMMAND, {
         query: text + replyInstruction(titleOf(note)),
         mode: CHAT_AGENT_MODE,

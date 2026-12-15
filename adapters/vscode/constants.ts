@@ -126,6 +126,14 @@ export const WHITEBOARD_SENT_DIR = 'sent';
 export const NOTEBOOK_SCHEME = 'pixel-agents-notebook';
 /** Opens the chat (Copilot) with a prompt, in agent mode. */
 export const CHAT_OPEN_COMMAND = 'workbench.action.chat.open';
+/** Starts a new, empty chat (Copilot). */
+export const CHAT_NEW_COMMAND = 'workbench.action.chat.newChat';
+/**
+ * A Copilot chat whose transcript is past this gets a whiteboard note in a new
+ * chat instead: notes piled onto one chat (about 40 turns, 700 KB) until
+ * drawing it ran the window out of memory, on every reopen.
+ */
+export const COPILOT_CHAT_MAX_BYTES = 300 * 1024;
 export const CHAT_AGENT_MODE = 'agent';
 
 /** How often the window checks Copilot's chat transcripts for a finished reply. */

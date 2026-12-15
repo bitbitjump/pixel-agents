@@ -104,7 +104,7 @@ import {
   SEND_MESSAGE_STATUS,
 } from './constants.js';
 import { installCopilotHooks } from './copilotHooks.js';
-import { CopilotWatch } from './copilotWatch.js';
+import { copilotChatIsLong, CopilotWatch } from './copilotWatch.js';
 import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
 import { Mailroom } from './mailroom.js';
@@ -253,13 +253,15 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.remoteOffice.start();
     this.memoryShelf = new MemoryShelf(this.store);
     this.memoryShelf.start();
-    this.whiteboard = new Whiteboard(this.store, (title, authorId) =>
-      this.copilotWindow?.awaitReply(title, authorId),
+    // User/globalStorage/<our id> → User/workspaceStorage (every workspace's Copilot chats)
+    const userDir = path.dirname(path.dirname(context.globalStorageUri.fsPath));
+    this.whiteboard = new Whiteboard(
+      this.store,
+      (title, authorId) => this.copilotWindow?.awaitReply(title, authorId),
+      () => copilotChatIsLong(path.join(userDir, 'workspaceStorage')),
     );
     this.whiteboard.start();
     this.notebook = new Notebook(this.store);
-    // User/globalStorage/<our id> → User/workspaceStorage (every workspace's Copilot chats)
-    const userDir = path.dirname(path.dirname(context.globalStorageUri.fsPath));
     this.copilotWindow = new CopilotWindow(
       this.store,
       this.notebook,
