@@ -8,6 +8,7 @@ import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import { OUTBOX_POLL_MS } from './constants.js';
 import { agentThatWrote } from './fileAuthor.js';
 import type { Notebook } from './notebook.js';
+import { isRecordFile } from './recordFile.js';
 
 /** A file still being written is left for the next round. */
 const SETTLE_MS = 1000;
@@ -266,7 +267,7 @@ function outboxDir(): string {
 
 function pending(): string[] {
   try {
-    return fs.readdirSync(outboxDir()).filter((f) => f.endsWith('.md') && !f.startsWith('.'));
+    return fs.readdirSync(outboxDir()).filter(isRecordFile);
   } catch {
     return [];
   }

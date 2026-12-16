@@ -20,6 +20,7 @@ import {
   WHITEBOARD_SENT_DIR,
 } from './constants.js';
 import type { Notebook } from './notebook.js';
+import { isRecordFile } from './recordFile.js';
 
 /**
  * The window: Copilot (the user's other agent, which runs the whiteboard's
@@ -395,15 +396,12 @@ export function replyInstruction(title: string): string {
 function replyTitles(): string[] {
   const dir = repliesDir();
   try {
-    return (
-      fs
-        .readdirSync(dir)
-        // Every .md: a note's title may start with a dot (".36 …"), and nothing else is written here
-        .filter((f) => f.endsWith('.md'))
-        .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-        .sort((a, b) => a.t - b.t)
-        .map((x) => x.f.replace(/\.md$/, ''))
-    );
+    return fs
+      .readdirSync(dir)
+      .filter(isRecordFile)
+      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
+      .sort((a, b) => a.t - b.t)
+      .map((x) => x.f.replace(/\.md$/, ''));
   } catch {
     return [];
   }

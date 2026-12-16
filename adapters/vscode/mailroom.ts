@@ -7,6 +7,7 @@ import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import { AGENTS_LIST_FILE, MAILROOM_POLL_MS, SEND_DIR } from './constants.js';
 import { agentThatWrote } from './fileAuthor.js';
 import type { Delivery } from './outbox.js';
+import { isRecordFile } from './recordFile.js';
 
 /** The line naming who a message is for: "給：A、B" (or "To: A, B"). */
 const TO_LINE = /^\s*(?:給|to)\s*[:：]\s*(.+)$/i;
@@ -73,7 +74,7 @@ export class Mailroom {
     this.busy = true;
     try {
       for (const name of fs.readdirSync(sendDir())) {
-        if (!name.endsWith('.md') || name.startsWith('.')) continue;
+        if (!isRecordFile(name)) continue;
         const file = path.join(sendDir(), name);
         if (Date.now() - fs.statSync(file).mtimeMs < SETTLE_MS) continue;
         await this.handOver(file, name.replace(/\.md$/, ''));

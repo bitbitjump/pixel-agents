@@ -16,6 +16,7 @@ import {
 import { agentThatWrote } from './fileAuthor.js';
 import { keepNewest } from './keepNewest.js';
 import type { Notebook } from './notebook.js';
+import { isRecordFile } from './recordFile.js';
 
 /** Hands a message to an agent (terminal, chat tab or remote mailbox); says where it went. */
 export type SendToAgent = (id: number, text: string) => Promise<string>;
@@ -273,9 +274,7 @@ function list(where = dir()): Array<{ name: string; mtime: number }> {
   try {
     return fs
       .readdirSync(where)
-      .filter(
-        (f) => f.endsWith('.md') && !f.endsWith(CONCLUSIONS_REPLY_SUFFIX) && !f.startsWith('.'),
-      )
+      .filter((f) => isRecordFile(f) && !f.endsWith(CONCLUSIONS_REPLY_SUFFIX))
       .map((name) => {
         try {
           const st = fs.statSync(path.join(where, name));

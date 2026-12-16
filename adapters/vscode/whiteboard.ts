@@ -16,6 +16,7 @@ import {
 import { replyInstruction } from './copilotWindow.js';
 import { agentThatWrote } from './fileAuthor.js';
 import { keepNewest } from './keepNewest.js';
+import { isRecordFile } from './recordFile.js';
 
 /**
  * The whiteboard: a Claude agent pins an operation text for the user's other
@@ -178,7 +179,7 @@ function listNotes(): string[] {
   try {
     return fs
       .readdirSync(dir)
-      .filter((f) => f.endsWith('.md'))
+      .filter(isRecordFile)
       .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
       .sort((a, b) => a.t - b.t)
       .map((x) => x.f);

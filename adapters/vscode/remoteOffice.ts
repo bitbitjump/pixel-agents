@@ -26,6 +26,7 @@ import {
   REMOTE_OFFICE_SCRIPT_PATH,
   REMOTE_OUTBOX_FILE,
 } from './constants.js';
+import { isRecordFile } from './recordFile.js';
 
 /**
  * The remote office: agents running on the user's OTHER machines join this
@@ -287,7 +288,7 @@ export class RemoteOffice {
     }
     if (event.tool_name !== 'Write' || typeof input.content !== 'string') return;
     const m = REMOTE_OUTBOX_FILE.exec(where);
-    if (!m || m[2].startsWith('.')) return;
+    if (!m || !isRecordFile(m[2])) return;
     const [, folder, name] = m;
     const dir = path.join(os.homedir(), '.pixel-agents', folder);
     try {
@@ -309,7 +310,7 @@ export class RemoteOffice {
     tool: unknown,
     input: { content?: unknown; old_string?: unknown; new_string?: unknown; replace_all?: unknown },
   ): void {
-    if (name.startsWith('.') || name.endsWith(CONCLUSIONS_REPLY_SUFFIX)) return;
+    if (!isRecordFile(name) || name.endsWith(CONCLUSIONS_REPLY_SUFFIX)) return;
     const file = path.join(conclusionsDir(), name);
     try {
       fs.mkdirSync(conclusionsDir(), { recursive: true });
