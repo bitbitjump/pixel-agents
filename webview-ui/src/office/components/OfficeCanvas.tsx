@@ -1063,7 +1063,7 @@ export function OfficeCanvas({
           {bookTip.name}
         </div>
       )}
-      {copilotHover && (
+      {copilotHover && !isEditMode && (
         <CopilotBubble
           officeState={officeState}
           uid={copilotHover}
