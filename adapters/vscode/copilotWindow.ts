@@ -97,7 +97,13 @@ export class CopilotWindow {
     // user may have handed that over already)
     if (waiter.at === undefined || words.at < waiter.at) return;
     const file = replyPath(waiter.title);
-    if (fs.existsSync(file)) return; // Copilot wrote its report: that goes
+    // Copilot wrote its report: that goes (or is going: taken out to be handed over)
+    if (
+      fs.existsSync(file) ||
+      fs.existsSync(file + TAKING_SUFFIX) ||
+      this.handing.has(waiter.title)
+    )
+      return;
     waiter.stop = key;
     this.saveWaiters();
     try {
