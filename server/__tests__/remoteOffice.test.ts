@@ -118,6 +118,31 @@ describe('RemoteOffice', () => {
     expect(pruned.sessions[SID]).toBeUndefined();
   });
 
+  it('comes back on its next event after it was taken out of the office', async () => {
+    const dir = path.join(os.homedir(), '.pixel-agents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'remote-office.json'),
+      JSON.stringify({ enabled: true, host: '127.0.0.1', port: PORT, token: TOKEN }),
+    );
+    const store = new AgentStateStore();
+    store.setAdapter(adapter());
+    runtime = new AgentRuntime(store, claudeProvider);
+    office = new RemoteOffice(runtime, store);
+    office.start();
+    await new Promise((r) => setTimeout(r, 100));
+
+    const here = () => [...store.entries()].find(([, a]) => a.sessionId === SID)?.[0];
+    await post({ hook_event_name: 'Stop', session_id: SID, pixel_host: 'edge36' });
+    await until(() => here() !== undefined);
+    runtime.removeAgent(here()!);
+    expect(here()).toBeUndefined();
+
+    await post({ hook_event_name: 'Stop', session_id: SID, pixel_host: 'edge36' });
+    await until(() => here() !== undefined);
+    expect(here()).toBeDefined();
+  });
+
   it('takes a remote letter into the outbox and hands a remote session its mail once', async () => {
     const dir = path.join(os.homedir(), '.pixel-agents');
     fs.mkdirSync(dir, { recursive: true });

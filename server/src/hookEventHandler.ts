@@ -124,6 +124,11 @@ export class HookEventHandler {
     this.sessionRouter.unregister(sessionId);
   }
 
+  /** The agent a session's events go to, if mapped. */
+  agentForSession(sessionId: string): number | undefined {
+    return this.sessionRouter.resolve(sessionId);
+  }
+
   /**
    * Process an incoming hook event. Looks up the agent by session_id,
    * falls back to auto-discovery scan, or buffers if agent not yet registered.
@@ -186,7 +191,11 @@ export class HookEventHandler {
         }
         // Compaction done: back from the coffee
         if (source === 'compact') {
-          this.agents.broadcast({ type: 'agentCompacting', id: existingAgentId, compacting: false });
+          this.agents.broadcast({
+            type: 'agentCompacting',
+            id: existingAgentId,
+            compacting: false,
+          });
         }
         if (debug)
           console.log(
