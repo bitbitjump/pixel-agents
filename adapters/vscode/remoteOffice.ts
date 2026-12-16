@@ -400,6 +400,11 @@ export class RemoteOffice {
     }
   }
 
+  /** A remembered remote session's name (its title, as the office lists it), for one not in the office. */
+  nameOf(sessionId: string): string | undefined {
+    return this.config.sessions?.[sessionId]?.title;
+  }
+
   private agentFor(sessionId: string): number | undefined {
     for (const [id, agent] of this.store) if (agent.sessionId === sessionId) return id;
     return undefined;

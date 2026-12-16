@@ -8,7 +8,10 @@ import {
   CLAUDE_CODE_EXTENSION_ID,
   CLAUDE_SESSIONS_DIR,
   PIXEL_AGENTS_DIR,
+  RELAY_ATTEMPTS,
   RELAY_DIR,
+  RELAY_LOG_FILE,
+  RELAY_LOG_MAX_BYTES,
   RELAY_MODEL,
   RELAY_TIMEOUT_MS,
 } from './constants.js';
@@ -90,13 +93,43 @@ function claudeBinary(): string {
   return 'claude';
 }
 
-/** Message a running session by its name. Resolves whether it went out. */
-export function relayToSession(name: string, text: string): Promise<boolean> {
+/**
+ * Message a running session by its name. Resolves whether it went out. A relay
+ * that fails to run (a timeout, a crash) is tried once more; every failure is
+ * noted in ~/.pixel-agents/relay.log (who and why, never the message).
+ */
+export async function relayToSession(name: string, text: string): Promise<boolean> {
+  for (let attempt = 1; attempt <= RELAY_ATTEMPTS; attempt++) {
+    const result = await relayOnce(name, text);
+    if (result === 'ok') return true;
+    noteRelayFailure(name, attempt, result);
+    // It ran and answered: SendMessage itself failed, or it went out and the
+    // answer was odd. Running it again could send it twice.
+    if (!result.startsWith('error:')) return false;
+  }
+  return false;
+}
+
+function noteRelayFailure(name: string, attempt: number, why: string): void {
+  const file = path.join(os.homedir(), PIXEL_AGENTS_DIR, RELAY_LOG_FILE);
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size > RELAY_LOG_MAX_BYTES) fs.rmSync(file);
+    fs.appendFileSync(
+      file,
+      `${new Date().toISOString()} to "${name}" (try ${attempt}): ${why.replace(/\s+/g, ' ').slice(0, 300)}\n`,
+    );
+  } catch {
+    // no log then
+  }
+}
+
+/** One relay run: 'ok', 'error: …' when it didn't run through, else what it answered. */
+function relayOnce(name: string, text: string): Promise<string> {
   const cwd = path.join(os.homedir(), PIXEL_AGENTS_DIR, RELAY_DIR);
   try {
     fs.mkdirSync(cwd, { recursive: true });
   } catch {
-    return Promise.resolve(false);
+    return Promise.resolve('error: no relay folder');
   }
   const prompt =
     'You are a relay. Call the SendMessage tool exactly once, with `to` set to the name between <to> and </to> ' +
@@ -122,10 +155,10 @@ export function relayToSession(name: string, text: string): Promise<boolean> {
       (err, stdout) => {
         if (err) {
           console.log(`[Pixel Agents] Relay to "${name}" failed: ${err.message}`);
-          resolve(false);
+          resolve(`error: ${err.message}`);
           return;
         }
-        resolve(/^\s*ok\b/i.test(stdout));
+        resolve(/^\s*ok\b/i.test(stdout) ? 'ok' : `answered: ${stdout}`);
       },
     );
   });

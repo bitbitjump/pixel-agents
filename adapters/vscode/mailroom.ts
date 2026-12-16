@@ -34,6 +34,8 @@ export class Mailroom {
   private listed = '';
   /** What the user said an agent is for (agent-notes.json), listed beside its name. */
   noteOf?: (id: number) => string | undefined;
+  /** A remote session's name when its character isn't in the office (RemoteOffice). */
+  remoteName?: (sessionId: string) => string | undefined;
 
   constructor(
     private readonly store: AgentStateStore,
@@ -107,7 +109,10 @@ export class Mailroom {
     if (toAt >= 0) lines.splice(toAt, 1);
     const body = lines.join('\n').trim();
     const from = fromId !== undefined ? this.store.get(fromId) : undefined;
-    const fromName = fromId !== undefined ? this.session(fromId) : '不知道是誰';
+    const fromName =
+      fromId !== undefined
+        ? this.session(fromId)
+        : ((fromSession && this.remoteName?.(fromSession)) ?? '不知道是誰');
     const where = from?.remoteHost ? `（在 ${from.remoteHost} 上）` : '';
     const missing: string[] = [];
     const reached: number[] = [];

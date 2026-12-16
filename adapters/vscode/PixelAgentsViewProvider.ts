@@ -282,6 +282,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (name) => this.agentNamed(name),
       (id) => this.addressOf(id),
     );
+    this.mailroom.remoteName = (sid) => this.remoteOffice?.nameOf(sid);
     this.mailroom.noteOf = (id) => {
       const sessionId = this.store.get(id)?.sessionId;
       return sessionId ? this.agentNotes.get(sessionId).note : undefined;

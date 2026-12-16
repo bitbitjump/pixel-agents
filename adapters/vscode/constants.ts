@@ -74,6 +74,11 @@ export const RELAY_DIR = 'relay';
 /** It only passes a message on: the smallest model does. */
 export const RELAY_MODEL = 'haiku';
 export const RELAY_TIMEOUT_MS = 90_000;
+/** A relay that didn't run through is tried this many times in all. */
+export const RELAY_ATTEMPTS = 2;
+/** Why relays failed (who and why, never the message), in ~/.pixel-agents. */
+export const RELAY_LOG_FILE = 'relay.log';
+export const RELAY_LOG_MAX_BYTES = 256 * 1024;
 /** A SendMessage tool status: "-> <recipient>" or "-> <recipient>: <first line>" (claude.ts). */
 export const SEND_MESSAGE_STATUS = /^-> (.+?)(?:: (.*))?$/;
 
