@@ -21,6 +21,7 @@ import {
   copilotLight,
   copilotNeeds,
   copilotSaid,
+  copilotStoppedAtPrompt,
   lastWords,
 } from './copilotState.js';
 
@@ -107,7 +108,8 @@ export class CopilotWatch {
       this.store.broadcast({ type: 'copilotState', state: light, secret, said });
     }
     // Stopped at a password prompt: it waits for the user, nothing to pass on
-    if (needs?.kind === 'stopped' && !secret) this.onStopped?.(needs.key, lastWords(lines));
+    if (needs?.kind === 'stopped' && !copilotStoppedAtPrompt(lines))
+      this.onStopped?.(needs.key, lastWords(lines));
     if (light !== 'waiting' || !needs || this.told.has(needs.key)) return;
     this.told.add(needs.key);
     remember(this.told, this.seen);

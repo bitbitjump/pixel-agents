@@ -207,3 +207,5 @@ export const DONE_RECORDS_KEPT = 3;
 
 /** A Copilot terminal command that logs in somewhere (ssh, sudo...) still running after this long most likely waits for a password. */
 export const COPILOT_SECRET_WAIT_SEC = 4;
+/** A password prompt Copilot stopped at shows its "!" this long at most (the user may have typed it without telling Copilot). */
+export const COPILOT_SECRET_SHOWN_SEC = 10 * 60;

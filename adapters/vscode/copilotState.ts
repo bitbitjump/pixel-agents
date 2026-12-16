@@ -2,6 +2,7 @@ import {
   COPILOT_DOING_MAX_CHARS,
   COPILOT_IDLE_SEC,
   COPILOT_SAID_MAX_CHARS,
+  COPILOT_SECRET_SHOWN_SEC,
   COPILOT_SECRET_WAIT_SEC,
   COPILOT_STOPPED_SHOWN_SEC,
   COPILOT_STUCK_TOOL_SEC,
@@ -175,6 +176,16 @@ export function lastWords(lines: string[]): { text: string; at: number } | undef
 /** Commands that ask for a password or passphrase in the terminal. */
 const LOGIN_COMMAND =
   /(^|[\s;&|(])(ssh|scp|sftp|sudo|su|passwd|rsync|ssh-add|ssh-copy-id|kinit|docker login|mysql\s[^|;&]*-p)(\s|$)/;
+/** …but not over a shared ssh connection already open (ControlPath without
+ *  ControlMaster=yes reuses it), nor in batch mode: those never ask. */
+const NO_PROMPT = /BatchMode=yes|sudo\s+-n\b/;
+
+function asksPassword(command: string): boolean {
+  if (!LOGIN_COMMAND.test(command) || NO_PROMPT.test(command)) return false;
+  // Over a shared ssh connection already open: never asks (opening one does)
+  const reuses = /ControlPath=/.test(command) && !/ControlMaster=(yes|auto)/.test(command);
+  return !reuses;
+}
 
 /**
  * Copilot most likely waits for the user to type a password: the last thing
@@ -185,10 +196,27 @@ const LOGIN_COMMAND =
  * not; else that record's key.
  */
 export function copilotAsksSecret(lines: string[], now: number): string | undefined {
-  // Back from the end: todo updates and the turn's end don't count. A login
-  // command that is the last thing Copilot ran before stopping is still
-  // waiting at its password prompt (Copilot hands the terminal over and ends
-  // its turn); one still running counts after COPILOT_SECRET_WAIT_SEC.
+  const prompt = passwordPrompt(lines);
+  if (!prompt) return undefined;
+  const ageSec = (now - prompt.at) / 1000;
+  // Left at the prompt when it stopped: shown until the user has likely typed it
+  if (prompt.stopped) return ageSec < COPILOT_SECRET_SHOWN_SEC ? prompt.id : undefined;
+  return ageSec >= COPILOT_SECRET_WAIT_SEC ? prompt.id : undefined;
+}
+
+/** Copilot ended its turn at a password prompt: that stop waits for the user,
+ *  however long ago, and is nothing to pass on. */
+export function copilotStoppedAtPrompt(lines: string[]): boolean {
+  return passwordPrompt(lines)?.stopped === true;
+}
+
+/**
+ * The login command Copilot is at, from the end of its records: todo updates
+ * and the turn's end don't count. One that is the last thing it ran before
+ * stopping is still at its password prompt (Copilot hands the terminal over
+ * and ends its turn); otherwise it must still be running.
+ */
+function passwordPrompt(lines: string[]): { id: string; at: number; stopped: boolean } | undefined {
   let stopped = false;
   for (let i = lines.length - 1; i >= 0; i--) {
     let r: {
@@ -216,10 +244,8 @@ export function copilotAsksSecret(lines: string[], now: number): string | undefi
     if (/todo/i.test(tool)) continue;
     if (!r.id || !/terminal/i.test(tool)) return undefined;
     const command = r.data?.arguments?.command;
-    if (typeof command !== 'string' || !LOGIN_COMMAND.test(command)) return undefined;
-    if (stopped) return r.id;
-    const ageSec = (now - Date.parse(r.timestamp ?? '')) / 1000;
-    return ageSec >= COPILOT_SECRET_WAIT_SEC ? r.id : undefined;
+    if (typeof command !== 'string' || !asksPassword(command)) return undefined;
+    return { id: r.id, at: Date.parse(r.timestamp ?? '') || 0, stopped };
   }
   return undefined;
 }

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { copilotAsksSecret, copilotSaid } from '../../adapters/vscode/copilotState.js';
+import {
+  copilotAsksSecret,
+  copilotSaid,
+  copilotStoppedAtPrompt,
+} from '../../adapters/vscode/copilotState.js';
 
 describe('copilotAsksSecret', () => {
   const start = (command: string, ts = '2026-12-14T02:00:00Z', toolName = 'run_in_terminal') =>
@@ -39,6 +43,32 @@ describe('copilotAsksSecret', () => {
       rec('agent.stop'),
     ];
     expect(copilotAsksSecret(lines, at(2))).toBe('rec-1');
+  });
+
+  it('the ! of a prompt Copilot stopped at goes after a while; the stop still is not passed on', () => {
+    const lines = [
+      start('ssh user@host'),
+      rec('tool.execution_complete', 'run_in_terminal'),
+      rec('agent.stop'),
+    ];
+    expect(copilotAsksSecret(lines, at(11 * 60))).toBeUndefined();
+    expect(copilotStoppedAtPrompt(lines)).toBe(true);
+    expect(copilotStoppedAtPrompt([start('ls'), rec('agent.stop')])).toBe(false);
+  });
+
+  it.each([
+    'ssh -o ControlPath=~/.ssh/cm-200 user@host ls',
+    'S="ssh -o ControlPath=$HOME/.ssh/cm-36 orin@host"; $S uptime',
+    'ssh -o BatchMode=yes host ls',
+    'sudo -n systemctl status x',
+  ])('a command that cannot ask for a password: %j', (command) => {
+    expect(copilotAsksSecret([start(command)], at(30))).toBeUndefined();
+  });
+
+  it('opening the shared connection still asks', () => {
+    const command =
+      'ssh -o ControlMaster=yes -o ControlPersist=1h -o ControlPath=~/.ssh/cm-200 u@h';
+    expect(copilotAsksSecret([start(command)], at(5))).toBe('rec-1');
   });
 
   it('not when Copilot did more after the login command, then stopped', () => {
