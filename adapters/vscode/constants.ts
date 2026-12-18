@@ -127,6 +127,8 @@ export const MEMORY_INDEX_FILE = 'MEMORY.md';
 export const WHITEBOARD_POLL_MS = 3_000;
 /** Sent notes are moved here, inside the whiteboard folder. */
 export const WHITEBOARD_SENT_DIR = 'sent';
+/** Who wrote each note on the board (note → session id), kept from the moment it is written. */
+export const WHITEBOARD_AUTHORS_FILE = '.authors.json';
 /** URI scheme of the notebooks' read-only pages (an agent's last reply). */
 export const NOTEBOOK_SCHEME = 'pixel-agents-notebook';
 /** Opens the chat (Copilot) with a prompt, in agent mode. */

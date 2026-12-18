@@ -10,6 +10,7 @@ import {
   CHAT_NEW_COMMAND,
   CHAT_OPEN_COMMAND,
   DONE_RECORDS_KEPT,
+  WHITEBOARD_AUTHORS_FILE,
   WHITEBOARD_POLL_MS,
   WHITEBOARD_SENT_DIR,
 } from './constants.js';
@@ -35,7 +36,11 @@ export class Whiteboard {
   private readonly onBroadcast = (msg: Record<string, unknown>): void => {
     if (msg.type !== 'agentToolStart' || typeof msg.status !== 'string') return;
     const note = noteInStatus(msg.status);
-    if (note && typeof msg.id === 'number' && msg.id > 0) this.authors.set(note, msg.id);
+    if (!note || typeof msg.id !== 'number' || msg.id <= 0) return;
+    this.authors.set(note, msg.id);
+    // On disk too: a reload, an update or another window must not lose who wrote it
+    const sessionId = this.store.get(msg.id)?.sessionId;
+    if (sessionId) rememberAuthor(note, sessionId);
   };
 
   /** `onSent` hears of each note sent to Copilot, with the agent that wrote it. */
@@ -144,13 +149,20 @@ export class Whiteboard {
     this.markSent(note);
     this.onSent?.(titleOf(note), this.authorOf(note));
     this.authors.delete(note);
+    rememberAuthor(note, undefined);
   }
 
-  /** Who wrote a note: seen in this session, else found in the agents'
-   *  transcripts (the note may predate a reload). Newest transcript wins. */
+  /** Who wrote a note: seen in this window, else recorded on disk when it was
+   *  written (any window, before a reload), else found in the agents'
+   *  transcripts (newest wins; a long output can push the Write out of reach). */
   private authorOf(note: string): number | undefined {
     const seen = this.authors.get(note);
-    if (seen !== undefined) return seen;
+    if (seen !== undefined && this.store.get(seen)) return seen;
+    const sessionId = readAuthors()[note];
+    if (sessionId) {
+      for (const [id, agent] of this.store.entries())
+        if (id > 0 && agent.sessionId === sessionId) return id;
+    }
     return agentThatWrote(this.store, path.join(whiteboardDir(), note));
   }
 
@@ -166,6 +178,33 @@ export class Whiteboard {
       console.warn('[Pixel Agents] Whiteboard: could not file the sent note', e);
     }
     this.refresh();
+  }
+}
+
+function readAuthors(): Record<string, string> {
+  try {
+    const a: unknown = JSON.parse(
+      fs.readFileSync(path.join(whiteboardDir(), WHITEBOARD_AUTHORS_FILE), 'utf8'),
+    );
+    return a && typeof a === 'object' && !Array.isArray(a) ? (a as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Record (or, with no session, forget) who wrote a note; notes no longer on the board are dropped. */
+function rememberAuthor(note: string, sessionId: string | undefined): void {
+  const authors = readAuthors();
+  if (authors[note] === sessionId) return;
+  if (sessionId) authors[note] = sessionId;
+  else delete authors[note];
+  const onBoard = new Set(listNotes());
+  for (const n of Object.keys(authors)) if (n !== note && !onBoard.has(n)) delete authors[n];
+  try {
+    fs.mkdirSync(whiteboardDir(), { recursive: true });
+    fs.writeFileSync(path.join(whiteboardDir(), WHITEBOARD_AUTHORS_FILE), JSON.stringify(authors));
+  } catch {
+    // the transcripts are still searched when it is sent
   }
 }
 
