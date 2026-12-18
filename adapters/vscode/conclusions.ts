@@ -41,6 +41,8 @@ export class Conclusions {
   /** mtimes the last poll saw: a change is a new (or revised) conclusion. */
   private known = new Map<string, number>();
   private shown = -1;
+  /** Conclusions the sweep could not archive: not tried again (nor complained about) every poll. */
+  private stuck = new Set<string>();
 
   constructor(
     private readonly store: AgentStateStore,
@@ -73,6 +75,7 @@ export class Conclusions {
   }
 
   private poll(): void {
+    this.seen = readSeen(); // other windows mark conclusions read too
     const files = list();
     for (const f of files) {
       if (this.known.get(f.name) === f.mtime) continue;
@@ -86,7 +89,10 @@ export class Conclusions {
 
   /** Read conclusions with no answer pending leave the table on their own after a day. */
   private sweepRead(): void {
-    for (const name of this.readOnes(CONCLUSIONS_READ_KEPT_MS)) this.putAway(name);
+    for (const name of this.readOnes(CONCLUSIONS_READ_KEPT_MS)) {
+      if (this.stuck.has(name)) continue;
+      if (!this.putAway(name, true)) this.stuck.add(name); // said once, not every poll
+    }
   }
 
   /** Conclusions the user has read (and not answered, or answered and the answer was taken), older than `age`. */
@@ -100,10 +106,18 @@ export class Conclusions {
       .map((f) => f.name);
   }
 
-  /** Off the table into the archive, forgetting it was read. */
-  private putAway(name: string): void {
-    archive(name);
-    delete this.seen[name];
+  /** Off the table into the archive, forgetting it was read; false when it could not move. */
+  private putAway(name: string, quiet = false): boolean {
+    if (!archive(name, quiet)) return false;
+    this.markSeen(name, undefined);
+    return true;
+  }
+
+  /** Record (or forget) that the user read a conclusion, over what other windows wrote. */
+  private markSeen(name: string, mtime: number | undefined): void {
+    this.seen = readSeen();
+    if (mtime === undefined) delete this.seen[name];
+    else this.seen[name] = mtime;
     writeSeen(this.seen);
   }
 
@@ -118,8 +132,7 @@ export class Conclusions {
       return;
     }
     if (where === dir()) {
-      delete this.seen[name];
-      writeSeen(this.seen);
+      this.markSeen(name, undefined);
       this.known.delete(name);
     }
   }
@@ -197,8 +210,13 @@ export class Conclusions {
       qp.onDidTriggerItemButton((e) => {
         if (!e.item.name) return;
         if (e.button === deleteButton) this.remove(e.item.name);
-        else this.putAway(e.item.name);
-        qp.items = qp.items.filter((i) => i !== e.item);
+        else if (!this.putAway(e.item.name)) return;
+        const left = this.readOnes().length;
+        qp.items = qp.items
+          .filter((i) => i !== e.item && (i.action !== 'clearRead' || left > 0))
+          .map((i) =>
+            i.action === 'clearRead' ? { ...i, label: `$(clear-all) 清掉看過的（${left}）` } : i,
+          );
         this.refresh();
       });
       qp.onDidAccept(() => {
@@ -212,7 +230,7 @@ export class Conclusions {
     if (!picked) return;
     if (picked.name) await this.review(picked.name);
     else if (picked.action === 'clearRead') {
-      for (const name of read) this.putAway(name);
+      for (const name of this.readOnes()) this.putAway(name);
       this.refresh();
     } else await this.openArchive();
   }
@@ -241,7 +259,10 @@ export class Conclusions {
       qp.onDidTriggerItemButton((e) => {
         if (!e.item.name) return;
         this.remove(e.item.name, archiveDir());
-        qp.items = qp.items.filter((i) => i !== e.item);
+        const left = list(archiveDir()).length;
+        qp.items = qp.items
+          .filter((i) => i !== e.item && (i.name || left > 0))
+          .map((i) => (i.name ? i : { ...i, label: `$(trash) 全部刪掉（${left}）` }));
       });
       qp.onDidAccept(() => {
         resolve(qp.selectedItems[0]);
@@ -254,6 +275,7 @@ export class Conclusions {
     if (!pick) return;
     if (!pick.name) {
       const left = list(archiveDir());
+      if (left.length === 0) return;
       const DELETE = '全部刪掉';
       const ok = await vscode.window.showWarningMessage(
         `刪掉 ${left.length} 份已歸檔的結論？刪了就找不回來。`,
@@ -272,9 +294,12 @@ export class Conclusions {
       const back = freeName(dir(), pick.name);
       const name = path.basename(back);
       fs.renameSync(file, back);
-      this.seen[name] = fs.statSync(back).mtimeMs;
-      writeSeen(this.seen);
-      this.known.set(name, this.seen[name]); // back, not new: no notice
+      const now = new Date();
+      fs.utimesSync(back, now, now); // another day on the table before the sweep takes it again
+      const mtime = fs.statSync(back).mtimeMs;
+      this.markSeen(name, mtime);
+      this.known.set(name, mtime); // back, not new: no notice
+      this.stuck.delete(name);
     } catch (e) {
       void vscode.window.showErrorMessage(`放不回去：${String(e)}`);
     }
@@ -308,8 +333,7 @@ export class Conclusions {
       this.refresh();
       return;
     }
-    this.seen[name] = mtime;
-    writeSeen(this.seen);
+    this.markSeen(name, mtime);
     this.refresh();
     const replyFile = path.join(dir(), `${topic}${CONCLUSIONS_REPLY_SUFFIX}`);
     try {
@@ -439,14 +463,17 @@ function archiveDir(): string {
 }
 
 /** Done with a conclusion: off the notebook into conclusions/archive/, which keeps only the newest few. */
-function archive(name: string): void {
+function archive(name: string, quiet = false): boolean {
   try {
     fs.mkdirSync(archiveDir(), { recursive: true });
     fs.renameSync(path.join(dir(), name), freeName(archiveDir(), name));
     fs.rmSync(path.join(dir(), `${topicOf(name)}${CONCLUSIONS_REPLY_SUFFIX}`), { force: true });
     keepNewest(archiveDir(), DONE_RECORDS_KEPT);
+    return true;
   } catch (e) {
-    void vscode.window.showErrorMessage(`歸檔失敗：${String(e)}`);
+    // the sweep (quiet) may lose a race with another window's sweep: nothing to say
+    if (!quiet) void vscode.window.showErrorMessage(`歸檔失敗：${String(e)}`);
+    return false;
   }
 }
 
