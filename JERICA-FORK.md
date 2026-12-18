@@ -92,6 +92,8 @@ npx @vscode/vsce@3 package --no-dependencies --skip-license -o pixel-agents.vsix
 - 權限設 600。token 自己產生（例如 `python3 -c "import secrets;print(secrets.token_hex(24))"`），**不要用別人的**。
 - port 9641 jerica 已經在用了，同事請換一個沒人用的 port。
 - 遠端電腦要裝一支 python3 小程式 `scripts/remote-hook.py`（放到遠端的 `~/.pixel-agents/remote-hook.py`），只轉送白名單 `~/.pixel-agents/remote-sessions` 裡的聊天室。遠端的 `~/.claude/settings.json` 要把它掛在 SessionStart、Stop、PermissionRequest、Notification、PreToolUse、PostToolUse、PostToolUseFailure、PreCompact、**UserPromptSubmit**。
+- `python remote-hook.py --install`：用跑它的那個 Python 把 hook 掛進 `~/.claude/settings.json`（先備份成 `settings.json.pixel-agents-remote.bak`，重跑不會重複），再試連辦公室。
+- Windows 也能用（本機跑的 VS Code Claude）：要先裝 Python。白名單寫一行 `*`＝這台所有聊天室都加入。
 - 收到的狀態會包含檔名和指令內容，只連自己的電腦。
 
 ### 跨機討論

@@ -20,6 +20,10 @@ PreToolUse, PostToolUse, PostToolUseFailure, PreCompact, UserPromptSubmit.
   isn't running): it relays each one with a short headless Claude Code session (SendMessage),
   which wakes the chat up. It also keeps ~/.pixel-agents/agents.md: who is in the office.
 Never blocks Claude otherwise: any failure is silent.
+
+Works on Linux, macOS and Windows. A line "*" in remote-sessions lets every session here take
+part. `remote-hook.py --install` registers this script in ~/.claude/settings.json (a backup of
+the file first) with the Python running it, and checks the office answers.
 """
 import glob, json, os, re, socket, subprocess, sys, time, urllib.parse, urllib.request
 
@@ -27,6 +31,24 @@ D = os.path.join(os.path.expanduser("~"), ".pixel-agents")
 OUTBOX = re.compile(r"/\.pixel-agents/(outbox|send)/[^/]+\.md$")
 WATCH_PID = os.path.join(D, "remote-watch.pid")
 WATCH_EVERY = 5
+WINDOWS = os.name == "nt"
+HOOK_EVENTS = ["SessionStart", "Stop", "PermissionRequest", "Notification", "PreToolUse",
+               "PostToolUse", "PostToolUseFailure", "PreCompact", "UserPromptSubmit"]
+
+
+def read_text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+def allowed(sid):
+    """Whether this session takes part: listed in remote-sessions, or "*" there (every session)."""
+    allow = {l.strip() for l in read_text(os.path.join(D, "remote-sessions")).splitlines() if l.strip()}
+    return "*" in allow or sid in allow
+
+
+def load_conf():
+    return json.loads(read_text(os.path.join(D, "remote.json")))
 
 
 def title(path):
@@ -86,6 +108,20 @@ def get(conf, path):
 
 
 def alive(pid):
+    if not pid or pid <= 0:
+        return False
+    if WINDOWS:
+        # os.kill(pid, 0) on Windows would END the process: ask the system instead
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
     try:
         os.kill(pid, 0)
         return True
@@ -93,6 +129,13 @@ def alive(pid):
         return True
     except OSError:
         return False
+
+
+def background():
+    """How to start a child that outlives this hook and shows no window."""
+    if WINDOWS:
+        return {"creationflags": 0x00000008 | 0x00000200}  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    return {"start_new_session": True}
 
 
 def ensure_watcher():
@@ -106,7 +149,7 @@ def ensure_watcher():
         subprocess.Popen(
             [sys.executable, os.path.abspath(__file__), "--watch"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            **background()
         )
     except OSError:
         pass
@@ -114,9 +157,12 @@ def ensure_watcher():
 
 def claude_binary():
     home = os.path.expanduser("~")
-    found = sorted(glob.glob(home + "/.vscode-server/extensions/anthropic.claude-code-*/resources/native-binary/claude"))
-    for c in found[::-1] + [home + "/.local/bin/claude", "/usr/local/bin/claude"]:
-        if os.access(c, os.X_OK):
+    exe = ".exe" if WINDOWS else ""
+    found = []
+    for ext_dir in (".vscode-server", ".vscode"):
+        found += sorted(glob.glob(home + "/" + ext_dir + "/extensions/anthropic.claude-code-*/resources/native-binary/claude" + exe))[::-1]
+    for c in found + [home + "/.local/bin/claude" + exe, "/usr/local/bin/claude"]:
+        if os.path.isfile(c) and os.access(c, os.X_OK):
             return c
     return "claude"
 
@@ -126,7 +172,7 @@ def live_ids():
     out = []
     for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
         try:
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 s = json.load(fh)
             pid = s.get("pid") or int(os.path.basename(f).split(".")[0])
             if s.get("sessionId") and alive(pid):
@@ -140,7 +186,7 @@ def sessions():
     out = {}
     for f in glob.glob(os.path.expanduser("~/.claude/sessions/*.json")):
         try:
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 s = json.load(fh)
             pid = s.get("pid") or int(os.path.basename(f).split(".")[0])
             if s.get("sessionId") and s.get("name") and alive(pid):
@@ -166,7 +212,8 @@ def relay(name, text):
              # plumbing, not an agent: no transcript, no hooks (or the office adopts it)
              "--no-session-persistence", "--settings", '{"disableAllHooks":true}',
              "--allowedTools", "SendMessage"],
-            cwd=cwd, capture_output=True, text=True, timeout=90,
+            cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90,
+            creationflags=0x08000000 if WINDOWS else 0,  # CREATE_NO_WINDOW
         )
         return r.returncode == 0 and r.stdout.strip().lower().startswith("ok")
     except Exception:
@@ -186,10 +233,7 @@ def watch():
         f.write(str(os.getpid()))
     while True:
         try:
-            with open(os.path.join(D, "remote.json")) as f:
-                conf = json.load(f)
-            with open(os.path.join(D, "remote-sessions")) as f:
-                allow = {l.strip() for l in f if l.strip()}
+            conf = load_conf()
             try:
                 # Tells the office which sessions still run here: it drops the ones that ended
                 host = conf.get("name") or socket.gethostname()
@@ -198,21 +242,20 @@ def watch():
                 lines = ["# 辦公室裡的聊天室", "", "傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。", ""]
                 for a in agents:
                     lines.append("- %s（%s，%s）" % (a.get("name"), a.get("host") or "辦公室那台", a.get("status")))
-                with open(os.path.join(D, "agents.md"), "w") as f:
+                with open(os.path.join(D, "agents.md"), "w", encoding="utf-8") as f:
                     f.write("\n".join(lines) + "\n")
             except Exception:
                 pass
             live = sessions()
-            for sid in allow:
-                s = live.get(sid)
-                if not s or s.get("status") not in ("idle", None):
+            for sid, s in live.items():
+                if not allowed(sid) or s.get("status") not in ("idle", None):
                     continue  # busy: its turn's end (the Stop hook) takes the mail
                 mail = fetch_mail(conf, sid)
                 if not mail:
                     continue
                 text = "辦公室有給你的訊息（使用者已同意轉交）：\n\n" + "\n\n---\n\n".join(mail)
                 if not relay(s["name"], text):
-                    with open(os.path.join(D, "undelivered.md"), "a") as f:
+                    with open(os.path.join(D, "undelivered.md"), "a", encoding="utf-8") as f:
                         f.write("\n\n# 給 %s（%s）\n\n%s\n" % (s["name"], time.ctime(), text))
         except Exception:
             pass
@@ -221,13 +264,10 @@ def watch():
 
 def main():
     try:
-        ev = json.load(sys.stdin)
-        with open(os.path.join(D, "remote-sessions")) as f:
-            allow = {l.strip() for l in f if l.strip()}
-        if ev.get("session_id") not in allow:
+        ev = json.loads(sys.stdin.buffer.read().decode("utf-8"))  # not the console's code page
+        if not allowed(ev.get("session_id")):
             return
-        with open(os.path.join(D, "remote.json")) as f:
-            conf = json.load(f)
+        conf = load_conf()
     except Exception:
         return
     name = ev.get("hook_event_name")
@@ -268,7 +308,62 @@ def main():
         }))
 
 
+def install():
+    """Register this script in ~/.claude/settings.json (backup first), then check the office answers."""
+    me = os.path.abspath(__file__).replace("\\", "/")
+    py = sys.executable.replace("\\", "/")
+    command = '"%s" "%s"' % (py, me)
+    settings_file = os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+    try:
+        raw = read_text(settings_file)
+    except OSError:
+        raw = "{}"
+    try:
+        settings = json.loads(raw or "{}")
+    except ValueError:
+        print("~/.claude/settings.json 不是有效的 JSON，沒有改它。修好再裝一次。")
+        return 1
+    if not isinstance(settings, dict) or not isinstance(settings.setdefault("hooks", {}), dict):
+        print("~/.claude/settings.json 的 hooks 格式不認得，沒有改它。")
+        return 1
+    hooks = settings["hooks"]
+    added = 0
+    for event in HOOK_EVENTS:
+        entries = hooks.setdefault(event, [])
+        if not isinstance(entries, list):
+            print("hooks.%s 不是清單，跳過。" % event)
+            continue
+        mine = [h for e in entries if isinstance(e, dict) for h in e.get("hooks", [])
+                if isinstance(h, dict) and "remote-hook.py" in str(h.get("command", ""))]
+        if mine:
+            for h in mine:
+                h["command"] = command  # this Python, this path
+            continue
+        entries.append({"matcher": "", "hooks": [{"type": "command", "command": command, "timeout": 15}]})
+        added += 1
+    os.makedirs(os.path.dirname(settings_file), exist_ok=True)
+    backup = settings_file + ".pixel-agents-remote.bak"
+    if os.path.exists(settings_file) and not os.path.exists(backup):
+        with open(backup, "w", encoding="utf-8") as f:
+            f.write(raw)
+    tmp = settings_file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(settings, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    os.replace(tmp, settings_file)
+    print("hook 已掛上（新增 %d 個事件）：%s" % (added, command))
+    try:
+        get(load_conf(), "/agents")
+        print("辦公室連得到。")
+    except Exception as e:
+        print("辦公室連不到：%s" % e)
+        return 1
+    return 0
+
+
 if "--watch" in sys.argv:
     watch()
+elif "--install" in sys.argv:
+    sys.exit(install())
 else:
     main()
