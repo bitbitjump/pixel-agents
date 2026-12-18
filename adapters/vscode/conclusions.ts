@@ -9,6 +9,7 @@ import {
   CONCLUSIONS_ARCHIVE_DIR,
   CONCLUSIONS_DIR,
   CONCLUSIONS_POLL_MS,
+  CONCLUSIONS_READ_KEPT_MS,
   CONCLUSIONS_REPLY_SUFFIX,
   CONCLUSIONS_SEEN_FILE,
   DONE_RECORDS_KEPT,
@@ -79,7 +80,48 @@ export class Conclusions {
       this.known.set(f.name, f.mtime);
       this.reached(f.name);
     }
+    this.sweepRead();
     this.refresh();
+  }
+
+  /** Read conclusions with no answer pending leave the table on their own after a day. */
+  private sweepRead(): void {
+    for (const name of this.readOnes(CONCLUSIONS_READ_KEPT_MS)) this.putAway(name);
+  }
+
+  /** Conclusions the user has read (and not answered, or answered and the answer was taken), older than `age`. */
+  private readOnes(age = 0): string[] {
+    const now = Date.now();
+    return list()
+      .filter((f) => (this.seen[f.name] ?? 0) >= f.mtime && now - f.mtime >= age)
+      .filter(
+        (f) => !fs.existsSync(path.join(dir(), `${topicOf(f.name)}${CONCLUSIONS_REPLY_SUFFIX}`)),
+      )
+      .map((f) => f.name);
+  }
+
+  /** Off the table into the archive, forgetting it was read. */
+  private putAway(name: string): void {
+    archive(name);
+    delete this.seen[name];
+    writeSeen(this.seen);
+  }
+
+  /** Gone for good, from the table or the archive. */
+  private remove(name: string, where = dir()): void {
+    try {
+      fs.rmSync(path.join(where, name), { force: true });
+      if (where === dir())
+        fs.rmSync(path.join(dir(), `${topicOf(name)}${CONCLUSIONS_REPLY_SUFFIX}`), { force: true });
+    } catch (e) {
+      void vscode.window.showErrorMessage(`刪不掉：${String(e)}`);
+      return;
+    }
+    if (where === dir()) {
+      delete this.seen[name];
+      writeSeen(this.seen);
+      this.known.delete(name);
+    }
   }
 
   /** A discussion reached (or revised) its conclusion: the talk is over. */
@@ -87,7 +129,7 @@ export class Conclusions {
     const everyone = [...this.store.keys()].filter((id) => id > 0);
     this.store.broadcast({ type: 'meetingEnded', ids: everyone });
     const topic = topicOf(name);
-    const todo = needsUser(read(path.join(dir(), name)));
+    const todo = needsUser(readFile(path.join(dir(), name)));
     const ask = todo.length
       ? `　要你處理 ${todo.length} 件：${todo[0]}${todo.length > 1 ? '…' : ''}`
       : '';
@@ -112,31 +154,50 @@ export class Conclusions {
       ...files.filter((f) => unread.has(f.name)),
       ...files.filter((f) => !unread.has(f.name)),
     ];
-    type Item = vscode.QuickPickItem & { name?: string };
+    type Item = vscode.QuickPickItem & { name?: string; action?: 'clearRead' | 'archive' };
     const archiveButton: vscode.QuickInputButton = {
       iconPath: new vscode.ThemeIcon('archive'),
       tooltip: `歸檔（只留最新 ${DONE_RECORDS_KEPT} 份）`,
     };
-    const items: Item[] = ordered.map((f) => {
-      const todo = needsUser(read(path.join(dir(), f.name)));
-      return {
+    const deleteButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('trash'),
+      tooltip: '刪掉',
+    };
+    const read = this.readOnes();
+    const items: Item[] = [];
+    if (read.length)
+      items.push({
+        label: `$(clear-all) 清掉看過的（${read.length}）`,
+        description: '收進歸檔',
+        alwaysShow: true,
+        action: 'clearRead',
+      });
+    for (const f of ordered) {
+      const todo = needsUser(readFile(path.join(dir(), f.name)));
+      items.push({
         label: `${unread.has(f.name) ? '● ' : ''}${topicOf(f.name)}`,
         description: new Date(f.mtime).toLocaleString(),
         detail: todo.length ? `要你處理：${todo.join('；')}` : undefined,
-        buttons: [archiveButton],
+        buttons: [archiveButton, deleteButton],
         name: f.name,
-      };
-    });
+      });
+    }
     if (archived.length)
-      items.push({ label: `$(archive) 已歸檔的結論（${archived.length}）`, alwaysShow: true });
+      items.push({
+        label: `$(archive) 已歸檔的結論（${archived.length}）`,
+        alwaysShow: true,
+        action: 'archive',
+      });
     const qp = vscode.window.createQuickPick<Item>();
     qp.items = items;
-    qp.placeholder = '要看哪一份結論？（● 還沒看過；右邊的按鈕＝歸檔）';
+    qp.placeholder =
+      '要看哪一份結論？（● 還沒看過；右邊的按鈕＝歸檔／刪掉；看過的放一天會自己歸檔）';
     qp.matchOnDetail = true;
     const picked = await new Promise<Item | undefined>((resolve) => {
       qp.onDidTriggerItemButton((e) => {
         if (!e.item.name) return;
-        archive(e.item.name);
+        if (e.button === deleteButton) this.remove(e.item.name);
+        else this.putAway(e.item.name);
         qp.items = qp.items.filter((i) => i !== e.item);
         this.refresh();
       });
@@ -150,23 +211,60 @@ export class Conclusions {
     qp.dispose();
     if (!picked) return;
     if (picked.name) await this.review(picked.name);
-    else await this.openArchive();
+    else if (picked.action === 'clearRead') {
+      for (const name of read) this.putAway(name);
+      this.refresh();
+    } else await this.openArchive();
   }
 
-  /** Archived conclusions: read one, or put it back on the table. */
+  /** Archived conclusions: read one, put it back on the table, or delete them. */
   private async openArchive(): Promise<void> {
     const files = list(archiveDir()).sort((a, b) => b.mtime - a.mtime);
-    const pick = await vscode.window.showQuickPick(
-      files.map((f) => ({
+    if (files.length === 0) return;
+    type Item = vscode.QuickPickItem & { name?: string };
+    const deleteButton: vscode.QuickInputButton = {
+      iconPath: new vscode.ThemeIcon('trash'),
+      tooltip: '刪掉',
+    };
+    const qp = vscode.window.createQuickPick<Item>();
+    qp.items = [
+      { label: `$(trash) 全部刪掉（${files.length}）`, alwaysShow: true },
+      ...files.map((f) => ({
         label: topicOf(f.name),
         description: new Date(f.mtime).toLocaleString(),
+        buttons: [deleteButton],
         name: f.name,
       })),
-      { placeHolder: '已歸檔的結論' },
-    );
+    ];
+    qp.placeholder = '已歸檔的結論（右邊的按鈕＝刪掉）';
+    const pick = await new Promise<Item | undefined>((resolve) => {
+      qp.onDidTriggerItemButton((e) => {
+        if (!e.item.name) return;
+        this.remove(e.item.name, archiveDir());
+        qp.items = qp.items.filter((i) => i !== e.item);
+      });
+      qp.onDidAccept(() => {
+        resolve(qp.selectedItems[0]);
+        qp.hide();
+      });
+      qp.onDidHide(() => resolve(undefined));
+      qp.show();
+    });
+    qp.dispose();
     if (!pick) return;
+    if (!pick.name) {
+      const left = list(archiveDir());
+      const DELETE = '全部刪掉';
+      const ok = await vscode.window.showWarningMessage(
+        `刪掉 ${left.length} 份已歸檔的結論？刪了就找不回來。`,
+        { modal: true },
+        DELETE,
+      );
+      if (ok === DELETE) for (const f of left) this.remove(f.name, archiveDir());
+      return;
+    }
     const file = path.join(archiveDir(), pick.name);
-    await this.notebook.show(`結論（已歸檔）：${pick.label}`, read(file));
+    await this.notebook.show(`結論（已歸檔）：${pick.label}`, readFile(file));
     const BACK = '放回桌上';
     if ((await vscode.window.showInformationMessage(`「${pick.label}」已歸檔。`, BACK)) !== BACK)
       return;
@@ -206,9 +304,7 @@ export class Conclusions {
     const reply = answer.trim();
     // Read, nothing to add: the discussion is over, its record put away
     if (!reply) {
-      archive(name);
-      delete this.seen[name];
-      writeSeen(this.seen);
+      this.putAway(name);
       this.refresh();
       return;
     }
@@ -354,7 +450,7 @@ function archive(name: string): void {
   }
 }
 
-function read(file: string): string {
+function readFile(file: string): string {
   try {
     return fs.readFileSync(file, 'utf8');
   } catch {

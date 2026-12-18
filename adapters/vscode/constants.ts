@@ -209,6 +209,8 @@ export const COPILOT_STOP_NOTE_WINDOW_MS = 3 * 60 * 60 * 1000;
 
 /** Finished records kept (archived conclusions, sent whiteboard notes): only the newest this many. */
 export const DONE_RECORDS_KEPT = 3;
+/** A conclusion the user has read, with no answer of theirs pending, leaves the meeting table this long after it was written. */
+export const CONCLUSIONS_READ_KEPT_MS = 24 * 60 * 60 * 1000;
 
 /** A Copilot terminal command that logs in somewhere (ssh, sudo...) still running after this long most likely waits for a password. */
 export const COPILOT_SECRET_WAIT_SEC = 4;
