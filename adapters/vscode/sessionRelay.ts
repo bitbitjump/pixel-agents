@@ -33,6 +33,11 @@ interface SessionEntry {
 }
 
 function sessions(): Array<{ pid: number; sessionId: string; name: string }> {
+  return registry().filter((s): s is { pid: number; sessionId: string; name: string } => !!s.name);
+}
+
+/** Every entry of the registry; a session only gets its `name` some time after it starts. */
+function registry(): Array<{ pid: number; sessionId: string; name?: string }> {
   const dir = path.join(os.homedir(), '.claude', CLAUDE_SESSIONS_DIR);
   let files: string[] = [];
   try {
@@ -40,15 +45,15 @@ function sessions(): Array<{ pid: number; sessionId: string; name: string }> {
   } catch {
     return [];
   }
-  const out: Array<{ pid: number; sessionId: string; name: string }> = [];
+  const out: Array<{ pid: number; sessionId: string; name?: string }> = [];
   for (const f of files) {
     try {
       const s = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as SessionEntry;
-      if (typeof s.sessionId !== 'string' || typeof s.name !== 'string') continue;
+      if (typeof s.sessionId !== 'string') continue;
       out.push({
         pid: typeof s.pid === 'number' ? s.pid : Number.parseInt(f, 10),
         sessionId: s.sessionId,
-        name: s.name,
+        name: typeof s.name === 'string' && s.name ? s.name : undefined,
       });
     } catch {
       // a registry file mid-write
@@ -70,7 +75,7 @@ function alive(pid: number): boolean {
 /** Whether a session's Claude Code process runs here (a chat tab VS Code
  *  restored but nobody opened yet has none: ListAgents and SendMessage miss it). */
 export function sessionRunning(sessionId: string): boolean {
-  return sessions().some((s) => s.sessionId === sessionId && alive(s.pid));
+  return registry().some((s) => s.sessionId === sessionId && alive(s.pid));
 }
 
 /** The session that goes by a name (ListAgents' names), case ignored. */
