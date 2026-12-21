@@ -74,6 +74,9 @@ export const RELAY_DIR = 'relay';
 /** It only passes a message on: the smallest model does. */
 export const RELAY_MODEL = 'haiku';
 export const RELAY_TIMEOUT_MS = 90_000;
+/** A chat tab VS Code restored but never started is opened before a relay: how long its session may take to start. */
+export const CHAT_TAB_START_WAIT_MS = 30_000;
+export const CHAT_TAB_START_POLL_MS = 1_000;
 /** A relay that didn't run through is tried this many times in all. */
 export const RELAY_ATTEMPTS = 2;
 /** Why relays failed (who and why, never the message), in ~/.pixel-agents. */

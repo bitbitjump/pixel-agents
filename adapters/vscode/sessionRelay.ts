@@ -67,6 +67,12 @@ function alive(pid: number): boolean {
   }
 }
 
+/** Whether a session's Claude Code process runs here (a chat tab VS Code
+ *  restored but nobody opened yet has none: ListAgents and SendMessage miss it). */
+export function sessionRunning(sessionId: string): boolean {
+  return sessions().some((s) => s.sessionId === sessionId && alive(s.pid));
+}
+
 /** The session that goes by a name (ListAgents' names), case ignored. */
 export function sessionNamed(wanted: string): string | undefined {
   const w = wanted.trim().toLowerCase();

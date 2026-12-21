@@ -8,6 +8,7 @@ import { AGENTS_LIST_FILE, MAILROOM_POLL_MS, SEND_DIR } from './constants.js';
 import { agentThatWrote } from './fileAuthor.js';
 import type { Delivery } from './outbox.js';
 import { isRecordFile } from './recordFile.js';
+import { sessionRunning } from './sessionRelay.js';
 
 /** The line naming who a message is for: "給：A、B" (or "To: A, B"). */
 const TO_LINE = /^\s*(?:給|to)\s*[:：]\s*(.+)$/i;
@@ -62,7 +63,12 @@ export class Mailroom {
       .map(([id, a]) => ({
         name: this.session(id),
         host: a.remoteHost,
-        status: a.turnActive ? '忙' : '閒',
+        status:
+          !a.remoteHost && !a.terminalRef && a.sessionId && !sessionRunning(a.sessionId)
+            ? '未開啟，傳話時辦公室會幫它打開'
+            : a.turnActive
+              ? '忙'
+              : '閒',
         note: this.noteOf?.(id),
       }));
   }
@@ -163,7 +169,7 @@ export class Mailroom {
     const lines = [
       '# 辦公室裡的聊天室',
       '',
-      '跟 ListAgents 列不到的（在別台電腦）傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。',
+      '跟 ListAgents 列不到的（在別台電腦，或這台「未開啟」的）傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。',
       '',
       ...this.agents().map(
         (a) => `- ${a.name}（${a.host ?? '這台'}，${a.status}）${a.note ? `：${a.note}` : ''}`,

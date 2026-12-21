@@ -88,6 +88,8 @@ import { Conclusions } from './conclusions.js';
 import {
   BRACKETED_PASTE_END,
   BRACKETED_PASTE_START,
+  CHAT_TAB_START_POLL_MS,
+  CHAT_TAB_START_WAIT_MS,
   CONFIG_KEY_AUTO_SHOW_PANEL,
   CONFIG_KEY_AUTO_SPAWN_AGENT,
   GLOBAL_KEY_ALWAYS_SHOW_LABELS,
@@ -499,7 +501,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       return 'sent';
     }
     // A chat tab: messaged like one session messages another, so it wakes and reads it
-    const session = agent.sessionId ? liveSessionName(agent.sessionId) : undefined;
+    let session = agent.sessionId ? liveSessionName(agent.sessionId) : undefined;
+    // VS Code restores last time's chat tabs without starting them: open it, let it start
+    if (!session && agent.sessionId && agent.jsonlFile)
+      session = await this.startChatTab(agent.sessionId, agent.jsonlFile, agent.title);
     if (session) {
       const relayed = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Window, title: `傳話給「${agent.title ?? session}」…` },
@@ -526,6 +531,29 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (!file) return 'clipboard';
     this.inboxFiles.push({ file, id, endsLeft: agent.turnActive ? 2 : 1 });
     return 'input';
+  }
+
+  /** Open a chat tab whose session isn't running and wait for it to start; its name once it runs. */
+  private async startChatTab(
+    sessionId: string,
+    transcript: string,
+    title: string | undefined,
+  ): Promise<string | undefined> {
+    if (!(await revealClaudeChatTab(sessionId, transcript))) return undefined;
+    return vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Window,
+        title: `打開「${title ?? sessionId.slice(0, 8)}」…`,
+      },
+      async () => {
+        for (let waited = 0; waited < CHAT_TAB_START_WAIT_MS; waited += CHAT_TAB_START_POLL_MS) {
+          const name = liveSessionName(sessionId);
+          if (name) return name;
+          await new Promise((r) => setTimeout(r, CHAT_TAB_START_POLL_MS));
+        }
+        return liveSessionName(sessionId);
+      },
+    );
   }
 
   private deliveryNote(name: string, how: Delivery, host?: string): string {
