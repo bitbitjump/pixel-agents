@@ -81,6 +81,8 @@ export class Conclusions {
       if (this.known.get(f.name) === f.mtime) continue;
       if (Date.now() - f.mtime < CONCLUSIONS_POLL_MS) continue; // still being written
       this.known.set(f.name, f.mtime);
+      // touched by a window that recorded it read (a reply, put back): not a new conclusion
+      if ((this.seen[f.name] ?? 0) >= f.mtime) continue;
       this.reached(f.name);
     }
     this.sweepRead();
@@ -332,6 +334,16 @@ export class Conclusions {
       this.putAway(name);
       this.refresh();
       return;
+    }
+    // The discussion starts again: a day on the table from now, so the sweep
+    // doesn't take the file the starter is about to rewrite
+    try {
+      const now = new Date();
+      fs.utimesSync(file, now, now);
+      mtime = fs.statSync(file).mtimeMs;
+      this.known.set(name, mtime); // touched by us, not a new conclusion: no notice
+    } catch {
+      // gone meanwhile: the answer still goes out
     }
     this.markSeen(name, mtime);
     this.refresh();
