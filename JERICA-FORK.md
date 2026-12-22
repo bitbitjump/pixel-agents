@@ -17,7 +17,7 @@
 | 方向鍵移動畫面 | 點一下辦公室再按方向鍵，Shift 加速 | `OfficeCanvas.tsx` |
 | 抓起小人亂甩 | 左鍵按住小人拖動 | `officeState.ts`（`pickUp` / `moveHeld` / `drop`） |
 | 拖離電腦＝中止 | 工作中的小人被放到離座位 2 格以上 → 跳確認 → 送 Esc 給它的終端機（聊天面板的無法中止，只會提示） | 新訊息 `interruptAgent` |
-| 放在一起＝傳話 | 把 A 放到 B 旁邊（放下的那格一格內，或放手處一格半內；B 坐在桌後工作時旁邊常沒有空格，放到它身上也算）→ 輸入要說的話 → B 收到附 A 紀錄路徑的交接訊息（終端機直接送，聊天面板放進輸入框＋剪貼簿） | 新訊息 `pairAgents` |
+| 放在一起＝傳話 | 把 A 放到 B 旁邊（放下的那格一格內，或放手處一格半內；B 坐在桌後工作時旁邊常沒有空格，放到它身上也算）→ 選「討論」或「只傳一句話」，或在同一個框直接打要說的話按 Enter → B 收到附 A 紀錄路徑的交接訊息（終端機直接送，聊天面板放進輸入框＋剪貼簿） | 新訊息 `pairAgents` |
 | 閒著不坐電腦 | 閒置時起身閒晃，累了去坐沒靠桌子的空位（沙發、長椅）。沙發前面擺茶几也算沙發（茶几在家具分類裡是桌子，以前會讓沙發被當成辦公座位，沒人敢坐） | `characters.ts`、`officeState.loungeSpot`、`workstations.seatsAtDesks` |
 | 工作時一定坐電腦前 | 開始工作時座位沒電腦，會換到最近的空電腦座位；電腦座位都被佔了，就跟正在休息的小人換位子（它改去沙發），在工作的不會被趕走 | `officeState.moveToWorkstation` |
 | 記憶書架 | 小人讀寫自己的記憶檔（`~/.claude/projects/*/memory/*.md`）時走到書架前站著看，書架亮起來；做完回座位。雙層書架改畫成記憶書架，一個記憶檔一本書（18 本放滿後疊在上面）。點書架打開 `MEMORY.md` | `adapters/vscode/memoryShelf.ts`、`webview-ui/src/office/sprites/memoryShelf.ts`、`officeState.startMemory`、新訊息 `memoryShelf` / `openMemory` |

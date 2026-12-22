@@ -328,27 +328,72 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const toName = to.title ?? `Agent ${toId}`;
     const DISCUSS = '討論到有結論';
     const PASS_ON = '只傳一句話';
-    const mode = await vscode.window.showQuickPick(
-      [
-        {
-          label: DISCUSS,
-          description: `「${fromName}」去找「${toName}」自己談，談完把結論放在會議桌的筆記本`,
-        },
-        { label: PASS_ON, description: `「${toName}」收到一句交代，附上「${fromName}」的對話紀錄` },
-      ],
-      { title: `「${fromName}」→「${toName}」`, ignoreFocusOut: true },
+    // What's typed here is the message itself (typing used to just filter the
+    // two choices away, and Enter did nothing)
+    type Choice = vscode.QuickPickItem & { mode: 'discuss' | 'passOn' | 'typed' };
+    const choices: Choice[] = [
+      {
+        label: DISCUSS,
+        description: `「${fromName}」去找「${toName}」自己談，談完把結論放在會議桌的筆記本`,
+        alwaysShow: true,
+        mode: 'discuss',
+      },
+      {
+        label: PASS_ON,
+        description: `「${toName}」收到一句交代，附上「${fromName}」的對話紀錄`,
+        alwaysShow: true,
+        mode: 'passOn',
+      },
+    ];
+    const qp = vscode.window.createQuickPick<Choice>();
+    qp.title = `「${fromName}」→「${toName}」`;
+    qp.placeholder = '選一種，或直接打要傳的話按 Enter';
+    qp.ignoreFocusOut = true;
+    qp.items = choices;
+    qp.onDidChangeValue((value) => {
+      const text = value.trim();
+      const typed: Choice[] = text
+        ? [
+            {
+              label: `$(send) 傳這句給「${toName}」`,
+              description: text,
+              alwaysShow: true,
+              mode: 'typed',
+            },
+          ]
+        : [];
+      qp.items = [...typed, ...choices];
+      if (typed.length) qp.activeItems = [qp.items[0]];
+    });
+    const picked = await new Promise<{ mode: Choice['mode']; text: string } | undefined>(
+      (resolve) => {
+        qp.onDidAccept(() => {
+          const item = qp.selectedItems[0] ?? qp.activeItems[0];
+          const text = qp.value.trim();
+          if (item) resolve({ mode: item.mode, text });
+          else if (text) resolve({ mode: 'typed', text });
+          else return;
+          qp.hide();
+        });
+        qp.onDidHide(() => resolve(undefined));
+        qp.show();
+      },
     );
-    if (!mode) return;
-    if (mode.label === DISCUSS) {
+    qp.dispose();
+    if (!picked) return;
+    if (picked.mode === 'discuss') {
       await this.startDiscussion(fromId, [toId]);
       return;
     }
-    const ask = await vscode.window.showInputBox({
-      title: `「${fromName}」→「${toName}」`,
-      prompt: `要「${fromName}」跟「${toName}」說什麼？`,
-      placeHolder: '例如：把你剛剛的改動同步給他',
-      ignoreFocusOut: true,
-    });
+    const ask =
+      picked.mode === 'typed'
+        ? picked.text
+        : await vscode.window.showInputBox({
+            title: `「${fromName}」→「${toName}」`,
+            prompt: `要「${fromName}」跟「${toName}」說什麼？`,
+            placeHolder: '例如：把你剛剛的改動同步給他',
+            ignoreFocusOut: true,
+          });
     const request = ask?.replace(/\s+/g, ' ').trim();
     if (!request) return;
     const where = from.remoteHost
