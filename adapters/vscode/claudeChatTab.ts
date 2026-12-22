@@ -142,6 +142,23 @@ function otherChatsInView(title: string | undefined): string[] {
   return shown;
 }
 
+/** Close the Claude Code chat tab titled `title`, when exactly one is open
+ *  (a chat in the side bar can't be closed from here). */
+export function closeClaudeChatTab(title: string): void {
+  const tabs = vscode.window.tabGroups.all
+    .flatMap((g) => g.tabs)
+    .filter(
+      (t) =>
+        t.input instanceof vscode.TabInputWebview &&
+        t.input.viewType.endsWith(CLAUDE_CHAT_PANEL_VIEW_TYPE) &&
+        t.label === title,
+    );
+  if (tabs.length !== 1) return;
+  void Promise.resolve(vscode.window.tabGroups.close(tabs[0])).catch((e: unknown) =>
+    console.warn(`[Pixel Agents] Could not close the chat tab "${title}":`, e),
+  );
+}
+
 function inboxDir(): string {
   return path.join(os.homedir(), '.pixel-agents', INBOX_DIR);
 }

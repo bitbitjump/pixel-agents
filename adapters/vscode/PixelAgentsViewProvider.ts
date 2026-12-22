@@ -83,9 +83,12 @@ import {
   sendLayout,
 } from './agentManager.js';
 import { AgentNotes } from './agentNotes.js';
-import { deliverToChatTab, revealClaudeChatTab } from './claudeChatTab.js';
+import { closeClaudeChatTab, deliverToChatTab, revealClaudeChatTab } from './claudeChatTab.js';
 import { Conclusions } from './conclusions.js';
 import {
+  AGENT_STALE_AFTER_MS,
+  AGENT_STALE_CHECK_MS,
+  AGENT_STALE_FIRST_CHECK_MS,
   BRACKETED_PASTE_END,
   BRACKETED_PASTE_START,
   CHAT_TAB_START_POLL_MS,
@@ -251,6 +254,11 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.idleCheck = setInterval(() => {
       for (const r of runningSessions()) if (r.idle) this.runtime.settleIdleSession(r.sessionId);
     }, IDLE_RECONCILE_MS);
+    // Chats nobody has used for days leave the office
+    this.staleCheck = setTimeout(() => {
+      this.leaveStaleChats();
+      this.staleCheck = setInterval(() => this.leaveStaleChats(), AGENT_STALE_CHECK_MS);
+    }, AGENT_STALE_FIRST_CHECK_MS);
     this.remoteOffice = new RemoteOffice(this.runtime, this.store);
     this.remoteOffice.start();
     this.memoryShelf = new MemoryShelf(this.store);
@@ -1876,9 +1884,40 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private readonly listeners: vscode.Disposable[] = [];
 
   private idleCheck: ReturnType<typeof setInterval> | null = null;
+  private staleCheck: ReturnType<typeof setTimeout> | null = null;
+
+  /** Chats on this machine untouched for AGENT_STALE_AFTER_MS (their transcript
+   *  unwritten) leave the office, as if closed with the card's ×, and their
+   *  Claude Code chat tab is closed (the conversation stays: it can be resumed).
+   *  Ones in the middle of a turn stay. Agents on other machines leave after as
+   *  long without an event (their tabs are out of reach). */
+  private leaveStaleChats(): void {
+    const now = Date.now();
+    for (const agent of [...this.store.values()]) {
+      if (agent.remoteHost || agent.turnActive || !agent.jsonlFile) continue;
+      let mtime: number;
+      try {
+        mtime = fs.statSync(agent.jsonlFile).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (now - mtime < AGENT_STALE_AFTER_MS) continue;
+      const name = agent.title ?? `Agent ${agent.id}`;
+      console.log(`[Pixel Agents] "${name}" unused for days: leaving the office`);
+      if (agent.terminalRef) {
+        agent.terminalRef.dispose();
+        continue;
+      }
+      if (agent.title) closeClaudeChatTab(agent.title);
+      this.runtime.dismissalTracker.dismiss(agent.jsonlFile);
+      this.runtime.removeAgent(agent.id);
+    }
+    this.remoteOffice?.leaveStale(AGENT_STALE_AFTER_MS);
+  }
 
   dispose() {
     if (this.idleCheck) clearInterval(this.idleCheck);
+    if (this.staleCheck) clearTimeout(this.staleCheck); // clears an interval as well
     // Let go of the panel: a newer copy of the extension may be taking it over
     this.viewListener?.dispose();
     this.viewListener = undefined;

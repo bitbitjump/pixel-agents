@@ -101,7 +101,8 @@ describe('RemoteOffice', () => {
     expect([...store.values()].some((a) => a.sessionId === SID)).toBe(true);
 
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
-    expect(saved.sessions[SID]).toEqual({ host: 'edge36', title: '邊緣推論服務' });
+    expect(saved.sessions[SID]).toMatchObject({ host: 'edge36', title: '邊緣推論服務' });
+    expect(typeof saved.sessions[SID].seenAt).toBe('number');
 
     // The machine's watcher lists what still runs there: another machine's list,
     // or one naming it, leaves it; a list without it takes it out of the office
@@ -116,6 +117,46 @@ describe('RemoteOffice', () => {
     expect([...store.values()].some((a) => a.sessionId === SID)).toBe(false);
     const pruned = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
     expect(pruned.sessions[SID]).toBeUndefined();
+  });
+
+  it('a session with no event for days leaves the office; a recent one stays', async () => {
+    const dir = path.join(os.homedir(), '.pixel-agents');
+    fs.mkdirSync(dir, { recursive: true });
+    const OLD = '11111111-2222-4333-8444-555555555555';
+    const DAY = 24 * 60 * 60 * 1000;
+    fs.writeFileSync(
+      path.join(dir, 'remote-office.json'),
+      JSON.stringify({
+        enabled: true,
+        host: '127.0.0.1',
+        port: PORT,
+        token: TOKEN,
+        sessions: { [OLD]: { host: 'edge36', title: '舊的', seenAt: Date.now() - 6 * DAY } },
+      }),
+    );
+    const store = new AgentStateStore();
+    store.setAdapter(adapter());
+    runtime = new AgentRuntime(store, claudeProvider);
+    office = new RemoteOffice(runtime, store);
+    office.start();
+    await new Promise((r) => setTimeout(r, 100));
+    const has = (sid: string) => [...store.values()].some((a) => a.sessionId === sid);
+    await post({ hook_event_name: 'Stop', session_id: OLD, pixel_host: 'edge36' });
+    await post({ hook_event_name: 'Stop', session_id: SID, pixel_host: 'edge36' });
+    await until(() => has(OLD) && has(SID));
+    // The event just now refreshed OLD too: age it again
+    const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
+    expect(cfg.sessions[OLD].seenAt).toBeGreaterThan(Date.now() - DAY);
+    (
+      office as unknown as { config: { sessions: Record<string, { seenAt: number }> } }
+    ).config.sessions[OLD].seenAt = Date.now() - 6 * DAY;
+
+    office.leaveStale(5 * DAY);
+    expect(has(OLD)).toBe(false);
+    expect(has(SID)).toBe(true);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
+    expect(saved.sessions[OLD]).toBeUndefined();
+    expect(saved.sessions[SID]).toBeDefined();
   });
 
   it('comes back on its next event after it was taken out of the office', async () => {

@@ -27,6 +27,7 @@ import {
   REMOTE_OFFICE_RESTORE_DELAY_MS,
   REMOTE_OFFICE_SCRIPT_PATH,
   REMOTE_OUTBOX_FILE,
+  REMOTE_SEEN_AT_STEP_MS,
 } from './constants.js';
 import { isRecordFile } from './recordFile.js';
 
@@ -60,6 +61,8 @@ import { isRecordFile } from './recordFile.js';
 interface RemoteSession {
   host: string;
   title?: string;
+  /** When its last event came (ms), to the hour: a chat unused for days leaves. */
+  seenAt?: number;
 }
 
 interface RemoteOfficeConfig {
@@ -151,6 +154,9 @@ export class RemoteOffice {
     if (!config?.enabled || !config.host || !config.port || !config.token) return;
     this.config = config;
     this.config.sessions ??= {};
+    // Sessions from before seenAt was kept: counted from now
+    const now = Date.now();
+    for (const s of Object.values(this.config.sessions)) s.seenAt ??= now;
     const token = config.token;
 
     const server = http.createServer((req, res) => {
@@ -262,8 +268,14 @@ export class RemoteOffice {
     }
 
     const known = this.config.sessions![sessionId];
-    if (!known || known.host !== host || (title && known.title !== title)) {
-      this.config.sessions![sessionId] = { host, title: title || known?.title };
+    const now = Date.now();
+    if (
+      !known ||
+      known.host !== host ||
+      (title && known.title !== title) ||
+      now - (known.seenAt ?? 0) >= REMOTE_SEEN_AT_STEP_MS
+    ) {
+      this.config.sessions![sessionId] = { host, title: title || known?.title, seenAt: now };
       writeConfig(this.config);
     }
     this.label(sessionId, host, title || known?.title);
@@ -379,6 +391,29 @@ export class RemoteOffice {
     if (list.length === 0) return [];
     delete box[sessionId];
     return writeMail(box) ? list : [];
+  }
+
+  /** Sessions with no event for `maxAgeMs` leave the office (a new event brings them back). */
+  leaveStale(maxAgeMs: number): void {
+    const sessions = this.config?.sessions;
+    if (!sessions) return;
+    const now = Date.now();
+    const stale = Object.keys(sessions).filter(
+      (sid) => now - (sessions[sid].seenAt ?? now) >= maxAgeMs,
+    );
+    if (stale.length === 0) return;
+    const box = readMail();
+    for (const sid of stale) {
+      console.log(
+        `[Pixel Agents] Remote "${sessions[sid].title ?? sid.slice(0, 8)}" unused for days: leaving`,
+      );
+      const id = this.agentFor(sid);
+      if (id !== undefined) this.runtime.removeAgent(id);
+      delete sessions[sid];
+      delete box[sid];
+    }
+    writeConfig(this.config!);
+    writeMail(box);
   }
 
   /** Sessions of a machine that no longer run there leave the office. */

@@ -77,6 +77,11 @@ export const RELAY_TIMEOUT_MS = 90_000;
 /** A chat tab VS Code restored but never started is opened before a relay: how long its session may take to start. */
 export const CHAT_TAB_START_WAIT_MS = 30_000;
 export const CHAT_TAB_START_POLL_MS = 1_000;
+/** A chat no one has used for this long leaves the office (and its chat tab is closed). */
+export const AGENT_STALE_AFTER_MS = 5 * 24 * 60 * 60 * 1000;
+/** How often the office looks for such chats (the first look a minute after it loads). */
+export const AGENT_STALE_CHECK_MS = 60 * 60 * 1000;
+export const AGENT_STALE_FIRST_CHECK_MS = 60 * 1000;
 /** A relay that didn't run through is tried this many times in all. */
 export const RELAY_ATTEMPTS = 2;
 /** Why relays failed (who and why, never the message), in ~/.pixel-agents. */
@@ -108,6 +113,8 @@ export const REMOTE_OUTBOX_FILE = /\/\.pixel-agents\/(outbox|send)\/([^/]+\.md)$
 export const REMOTE_LETTER_FOLDERS: readonly string[] = ['outbox', 'send'];
 /** At most this many such letters per event (the rest come with the next one). */
 export const REMOTE_MAX_LETTERS = 10;
+/** A remote session's last-seen time is saved at most this often (not on every event). */
+export const REMOTE_SEEN_AT_STEP_MS = 60 * 60 * 1000;
 /** A remote agent's conclusion: onto this office's meeting table. */
 export const REMOTE_CONCLUSION_FILE = /\/\.pixel-agents\/conclusions\/([^/]+\.md)$/;
 /** Who is in the office, for the remote machines' scripts (agents.md there). */
