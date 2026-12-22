@@ -104,6 +104,10 @@ export const REMOTE_OFFICE_MAIL_FILE = 'remote-mail.json';
 export const REMOTE_OFFICE_MAX_MAIL = 20;
 /** A remote agent's Write to its own outbox or send folder: forwarded to the same folder here. */
 export const REMOTE_OUTBOX_FILE = /\/\.pixel-agents\/(outbox|send)\/([^/]+\.md)$/;
+/** Letters a remote agent wrote some other way (a shell command), carried on its next hook event. */
+export const REMOTE_LETTER_FOLDERS: readonly string[] = ['outbox', 'send'];
+/** At most this many such letters per event (the rest come with the next one). */
+export const REMOTE_MAX_LETTERS = 10;
 /** A remote agent's conclusion: onto this office's meeting table. */
 export const REMOTE_CONCLUSION_FILE = /\/\.pixel-agents\/conclusions\/([^/]+\.md)$/;
 /** Who is in the office, for the remote machines' scripts (agents.md there). */

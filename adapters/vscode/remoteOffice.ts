@@ -12,6 +12,8 @@ import { conclusionsDir, setConclusionAuthor } from './conclusionAuthors.js';
 import {
   CONCLUSIONS_REPLY_SUFFIX,
   REMOTE_CONCLUSION_FILE,
+  REMOTE_LETTER_FOLDERS,
+  REMOTE_MAX_LETTERS,
   REMOTE_OFFICE_AGENTS_PATH,
   REMOTE_OFFICE_BODY_LIMIT_BYTES,
   REMOTE_OFFICE_CONFIG_FILE,
@@ -253,6 +255,7 @@ export class RemoteOffice {
       delete forwarded.transcript_path;
       delete forwarded.pixel_host;
       delete forwarded.pixel_title;
+      delete forwarded.pixel_letters;
       this.ensureAgent(sessionId, host);
       this.runtime.handleHookEvent('claude', forwarded);
       this.takeLetter(sessionId, event);
@@ -269,6 +272,7 @@ export class RemoteOffice {
   /** A remote agent wrote to its outbox, its send folder or a conclusion:
    *  the same file here (a letter marked with who wrote it). */
   private takeLetter(sessionId: string, event: Record<string, unknown>): void {
+    this.takeCarriedLetters(sessionId, event.pixel_letters);
     if (event.hook_event_name !== 'PostToolUse') return;
     const input = event.tool_input as
       | {
@@ -288,15 +292,34 @@ export class RemoteOffice {
     }
     if (event.tool_name !== 'Write' || typeof input.content !== 'string') return;
     const m = REMOTE_OUTBOX_FILE.exec(where);
-    if (!m || !isRecordFile(m[2])) return;
-    const [, folder, name] = m;
+    if (!m) return;
+    this.saveLetter(sessionId, m[1], m[2], input.content);
+  }
+
+  /** Letters the remote script found in its outbox/send folders that no Write
+   *  reported (written by a shell command): `[{ folder, name, content }]`. */
+  private takeCarriedLetters(sessionId: string, letters: unknown): void {
+    if (!Array.isArray(letters)) return;
+    for (const l of letters.slice(0, REMOTE_MAX_LETTERS)) {
+      if (typeof l !== 'object' || l === null) continue;
+      const { folder, name, content } = l as Record<string, unknown>;
+      if (typeof folder !== 'string' || !REMOTE_LETTER_FOLDERS.includes(folder)) continue;
+      if (typeof name !== 'string' || /[/\\]/.test(name) || name.startsWith('..')) continue;
+      if (typeof content !== 'string') continue;
+      this.saveLetter(sessionId, folder, name, content);
+    }
+  }
+
+  /** One letter into the same folder here, marked with who wrote it. */
+  private saveLetter(sessionId: string, folder: string, name: string, content: string): void {
+    if (!isRecordFile(name)) return;
     const dir = path.join(os.homedir(), '.pixel-agents', folder);
     try {
       fs.mkdirSync(dir, { recursive: true });
       let file = path.join(dir, name);
       for (let n = 2; fs.existsSync(file); n++)
         file = path.join(dir, name.replace(/\.md$/, `-${n}.md`));
-      fs.writeFileSync(file, `從：${sessionId}\n${input.content}`);
+      fs.writeFileSync(file, `從：${sessionId}\n${content}`);
     } catch (e) {
       console.warn('[Pixel Agents] Remote office: could not take a letter', e);
     }

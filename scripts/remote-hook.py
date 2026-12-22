@@ -9,7 +9,8 @@ PreToolUse, PostToolUse, PostToolUseFailure, PreCompact, UserPromptSubmit.
 - ~/.pixel-agents/remote.json: {"url": "http://<office>:<port>/hook", "token": "...", "name": "<this machine>"}
 - Every event is forwarded to the office (without tool results: only what the agent is doing).
 - A letter the agent writes to ~/.pixel-agents/outbox/<topic>.md goes to the office's outbox
-  with that event; the file here is removed once the office has it.
+  with that event; the file here is removed once the office has it. A letter written by a
+  command instead (Bash, PowerShell) goes with the event of the next call that names the folder.
 - So does a message to another chat, ~/.pixel-agents/send/<topic>.md (first line "給：<name>"):
   the office hands it over by itself, on this machine or the office's.
 - A conclusion written to ~/.pixel-agents/conclusions/<topic>.md goes to the office's
@@ -29,6 +30,10 @@ import glob, json, os, re, socket, subprocess, sys, time, urllib.parse, urllib.r
 
 D = os.path.join(os.path.expanduser("~"), ".pixel-agents")
 OUTBOX = re.compile(r"/\.pixel-agents/(outbox|send)/[^/]+\.md$")
+# A tool call that names the letter folders (a shell command writing a letter): the office only
+# hears of a Write, so letters written another way go along with that call's event.
+LETTER_DIRS = re.compile(r"\.pixel-agents[\\/]+(outbox|send)")
+MAX_LETTERS = 10
 WATCH_PID = os.path.join(D, "remote-watch.pid")
 WATCH_EVERY = 5
 WINDOWS = os.name == "nt"
@@ -74,6 +79,21 @@ def title(path):
         elif r.get("type") == "ai-title" and r.get("aiTitle"):
             ai = r["aiTitle"]
     return custom or ai
+
+
+def waiting_letters():
+    """Letters in this machine's outbox/send folders: [(path, {folder, name, content})]."""
+    out = []
+    for folder in ("outbox", "send"):
+        for path in sorted(glob.glob(os.path.join(D, folder, "*.md"))):
+            name = os.path.basename(path)
+            if name.startswith(".#") or name.startswith(".~"):
+                continue
+            try:
+                out.append((path, {"folder": folder, "name": name, "content": read_text(path)}))
+            except (OSError, UnicodeDecodeError):
+                pass
+    return out[:MAX_LETTERS]
 
 
 def forward(conf, ev):
@@ -276,12 +296,25 @@ def main():
     t = title(ev.get("transcript_path"))
     if t:
         ev["pixel_title"] = t
-    sent = forward(conf, ev)
-    ensure_watcher()
-
-    # A letter for the office: it has it now, so it doesn't stay here
+    # Letters written by a command, not a Write: the office gets them with this event
     tool_input = ev.get("tool_input") or {}
     letter = tool_input.get("file_path") if isinstance(tool_input, dict) else None
+    carried = []
+    if name == "PostToolUse" and ev.get("tool_name") != "Write":
+        if LETTER_DIRS.search(json.dumps(tool_input, ensure_ascii=False)):
+            carried = waiting_letters()
+            if carried:
+                ev["pixel_letters"] = [l for _, l in carried]
+    sent = forward(conf, ev)
+    ensure_watcher()
+    if sent:
+        for path, _ in carried:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    # A letter for the office: it has it now, so it doesn't stay here
     if sent and name == "PostToolUse" and ev.get("tool_name") == "Write" and isinstance(letter, str):
         if OUTBOX.search(letter.replace("\\", "/")):
             try:

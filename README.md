@@ -33,7 +33,7 @@
 - **移動畫面**：右鍵拖曳（佈置模式也可以）、方向鍵移動。
 - **可旋轉的家具**：咖啡、筆記本、信件盒都能旋轉。
 - VS Code 重開後還沒點開的聊天室：辦公室名單標「未開啟」，傳話給它時會先幫它打開再送。
-- **跨機（預設關閉）**：其他電腦上的 Claude 聊天室也能出現在同一個辦公室。Linux、macOS、Windows 都可以；遠端只需要 python3，`remote-hook.py --install` 會自己掛好 hook。
+- **跨機（預設關閉）**：其他電腦上的 Claude 聊天室也能出現在同一個辦公室。Linux、macOS、Windows 都可以；遠端只需要 python3，`remote-hook.py --install` 會自己掛好 hook。別台寫進傳話資料夾的信，用寫檔工具或指令寫都會送到。
 
 **修正**
 - hook 改用完整的 node 路徑：PATH 裡沒有 node 的機器，原本每個事件都會失敗。
