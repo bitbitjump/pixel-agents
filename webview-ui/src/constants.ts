@@ -133,6 +133,10 @@ export const CHARACTER_HELD_FRAME_SEC = 0.08;
 export const CHARACTER_AWAY_FROM_DESK_TILES = 2;
 /** An idle agent put down beside another stays there this long before wandering off. */
 export const AGENT_MEET_LINGER_SEC = 8;
+/** Let go within this many tiles of another agent (where the pointer was, before
+ *  it is set down on a free tile) also counts as beside it: a working agent sits
+ *  in its chair behind a desk, so the nearest free tile is often two away. */
+export const AGENT_MEET_DROP_RADIUS_TILES = 1.5;
 
 // ── Editor ───────────────────────────────────────────────────
 export const UNDO_STACK_MAX_SIZE = 50;

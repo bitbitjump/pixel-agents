@@ -160,6 +160,32 @@ test('an agent put down beside another meets it; put down alone, it does not', (
   assert.equal(os.drop()?.nextToId, null);
 });
 
+test('an agent put down on one working at a walled-in desk still meets it', () => {
+  // Agent 1 sits at col 1, row 1 walled in all round: the nearest free tile
+  // to its chair is two tiles away
+  const layout = layoutWithChair();
+  for (const [c, r] of [
+    [1, 0],
+    [2, 0],
+    [2, 1],
+    [2, 2],
+    [1, 2],
+    [0, 0],
+    [0, 1],
+    [0, 2],
+  ])
+    layout.tiles[r * layout.cols + c] = TileType.WALL;
+  layout.furniture.push({ uid: 'b', type: 'TEST_CHAIR', col: 6, row: 4 });
+  const os = new OfficeState(layout);
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'b', true);
+  os.characters.get(2)!.isActive = false;
+
+  assert.ok(os.pickUp(2, 0, 0));
+  os.moveHeld(1 * 16 + 8, 1 * 16 + 8 - 18); // let go right on top of agent 1
+  assert.equal(os.drop()?.nextToId, 1);
+});
+
 test('an agent seated on a sofa moves to a free computer seat when it starts work', () => {
   const pc: LoadedAssetData['catalog'][number] = {
     id: 'TEST_DESK',

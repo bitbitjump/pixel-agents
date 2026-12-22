@@ -1,5 +1,6 @@
 import { chooseLook } from '../../../../core/src/paletteUtils.js';
 import {
+  AGENT_MEET_DROP_RADIUS_TILES,
   AGENT_MEET_LINGER_SEC,
   CHARACTER_AWAY_FROM_DESK_TILES,
   CHARACTER_HELD_FRAME_SEC,
@@ -899,6 +900,7 @@ export class OfficeState {
       { col, row: Math.floor((ch.y - CHARACTER_HELD_GRIP_PX) / TILE_SIZE) },
       { col, row: Math.floor(ch.y / TILE_SIZE) },
     ];
+    const letGo = { x: ch.x, y: ch.y };
     let best: { col: number; row: number } | null = null;
     let bestDist = Infinity;
     for (const t of this.walkableTiles) {
@@ -942,17 +944,30 @@ export class OfficeState {
     }
     // Put down right beside another agent: the two meet (the caller asks what
     // to pass on). It turns to face the other and lingers a while.
+    // Beside it where it now stands, or where it was let go (the other may sit
+    // in its chair behind a desk, with no free tile right next to it)
     let nextToId: number | null = null;
+    let nearest = Infinity;
+    const reach = AGENT_MEET_DROP_RADIUS_TILES * TILE_SIZE;
     for (const other of this.characters.values()) {
       if (other.id === id || other.isSubagent || other.matrixEffect) continue;
       const dc = other.tileCol - ch.tileCol;
       const dr = other.tileRow - ch.tileRow;
-      if (Math.max(Math.abs(dc), Math.abs(dr)) > 1) continue;
+      const fromLetGo = Math.max(Math.abs(other.x - letGo.x), Math.abs(other.y - letGo.y));
+      const adjacent = Math.max(Math.abs(dc), Math.abs(dr)) <= 1;
+      if (!adjacent && fromLetGo > reach) continue;
+      const d = adjacent ? Math.min(fromLetGo, TILE_SIZE) : fromLetGo;
+      if (d >= nearest) continue;
+      nearest = d;
       nextToId = other.id;
+    }
+    const other = nextToId !== null ? this.characters.get(nextToId) : undefined;
+    if (other) {
+      const dc = other.tileCol - ch.tileCol;
+      const dr = other.tileRow - ch.tileRow;
       if (Math.abs(dc) >= Math.abs(dr)) ch.dir = dc > 0 ? Direction.RIGHT : Direction.LEFT;
       else ch.dir = dr > 0 ? Direction.DOWN : Direction.UP;
       ch.wanderTimer = AGENT_MEET_LINGER_SEC;
-      break;
     }
     if (ch.isActive) this.sendToSeat(id);
     return {
