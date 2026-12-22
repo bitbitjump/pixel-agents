@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 
-import { TERMINAL_SIDEBAR_WIDTH_PX } from '../constants.js';
+import { CARD_NAME_LABEL_MAX_WIDTH_PX, TERMINAL_SIDEBAR_WIDTH_PX } from '../constants.js';
 import type { AgentAppearance, TabStatus } from './AgentCard.js';
 import { AgentCardList } from './AgentCardList.js';
+
+const BAR_WIDTH_PX = TERMINAL_SIDEBAR_WIDTH_PX + CARD_NAME_LABEL_MAX_WIDTH_PX;
 
 interface AgentCardBarProps {
   /** Agents to show, top to bottom (the shared card order). */
@@ -56,8 +58,11 @@ export function AgentCardBar({
     <AgentCardList
       agentIds={agentIds}
       axis="y"
-      className="relative z-30 h-full shrink-0 flex flex-col items-center gap-4 pt-4 overflow-y-auto pointer-events-none"
-      style={{ width: TERMINAL_SIDEBAR_WIDTH_PX, marginLeft: -TERMINAL_SIDEBAR_WIDTH_PX }}
+      className="relative z-30 h-full shrink-0 flex flex-col items-end gap-4 pt-4 overflow-y-auto overflow-x-hidden pointer-events-none"
+      // Wide enough for the name labels left of the cards; it still takes no
+      // layout room, and the labels let clicks through to the office
+      style={{ width: BAR_WIDTH_PX, marginLeft: -BAR_WIDTH_PX }}
+      nameLabels
       onReorder={onReorder}
       activeAgentId={activeAgentId}
       focusedAgentId={focusedAgentId}

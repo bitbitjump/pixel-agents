@@ -1,7 +1,12 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 
-import { CARD_SCROLL_INTO_VIEW_MARGIN_PX } from '../constants.js';
+import {
+  CARD_NAME_LABEL_MAX_WIDTH_PX,
+  CARD_SCROLL_INTO_VIEW_MARGIN_PX,
+  TERMINAL_SIDEBAR_WIDTH_PX,
+} from '../constants.js';
+import { agentTitle, subscribeAgentTitles } from '../office/agentTitles.js';
 import type { AgentAppearance, TabStatus } from './AgentCard.js';
 import { AgentCard } from './AgentCard.js';
 import { cardVariant, closeMode } from './cardBar.js';
@@ -34,6 +39,9 @@ interface AgentCardListProps {
   onDefine?: (agentId: number) => void;
   /** Drawn after the cards, in the same scroller (the desktop terminal's hide ribbon). */
   trailing?: ReactNode;
+  /** Each agent's name left of its card (the desktop column); the card keeps
+   *  a TERMINAL_SIDEBAR_WIDTH_PX slot of its own at the right. */
+  nameLabels?: boolean;
 }
 
 /**
@@ -58,6 +66,7 @@ export function AgentCardList({
   onClose,
   onDefine,
   trailing,
+  nameLabels = false,
 }: AgentCardListProps) {
   const reorder = useCardReorder({
     ids: agentIds,
@@ -92,25 +101,46 @@ export function AgentCardList({
             ref={reorder.cardRef(agentId)}
             onTouchStart={reorder.onTouchStart(agentId)}
             onMouseDown={reorder.onMouseDown(agentId)}
-            className={`shrink-0 flex items-stretch transition-transform ${
+            className={`shrink-0 flex ${nameLabels ? 'w-full items-center justify-end gap-4' : 'items-stretch'} transition-transform ${
               lifted ? `relative z-10 opacity-70 ${LIFT[axis]}` : ''
             }`}
           >
-            <AgentCard
-              agentId={agentId}
-              variant={variant}
-              appearance={getAppearance(agentId)}
-              status={statusFor(agentId)}
-              close={closeMode(variant, closeOnlyWhenActive)}
-              onSelect={onSelect}
-              onClose={onClose}
-              onDefine={onDefine}
-            />
+            {nameLabels && !lifted && <CardNameLabel agentId={agentId} />}
+            <div
+              className={nameLabels ? 'flex justify-center shrink-0' : 'contents'}
+              style={nameLabels ? { width: TERMINAL_SIDEBAR_WIDTH_PX } : undefined}
+            >
+              <AgentCard
+                agentId={agentId}
+                variant={variant}
+                appearance={getAppearance(agentId)}
+                status={statusFor(agentId)}
+                close={closeMode(variant, closeOnlyWhenActive)}
+                onSelect={onSelect}
+                onClose={onClose}
+                onDefine={onDefine}
+              />
+            </div>
           </div>
         );
       })}
       {trailing}
     </div>
+  );
+}
+
+/** An agent's name beside its card: the office shows through and stays
+ *  clickable around it (no pointer events). */
+function CardNameLabel({ agentId }: { agentId: number }) {
+  const name = useSyncExternalStore(subscribeAgentTitles, () => agentTitle(agentId));
+  return (
+    <span
+      className="pixel-panel pointer-events-none px-4 py-1 leading-none whitespace-nowrap overflow-hidden text-ellipsis min-w-0"
+      style={{ maxWidth: CARD_NAME_LABEL_MAX_WIDTH_PX }}
+      data-testid="card-name-label"
+    >
+      {name ?? `Agent ${agentId}`}
+    </span>
   );
 }
 

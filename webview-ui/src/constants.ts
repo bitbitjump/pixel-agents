@@ -414,6 +414,8 @@ export const TERMINAL_DRAWER_MAX_WIDTH_RATIO = 0.8;
  *  16px close/status column + card chrome ≈ 63px, plus a little air each
  *  side). */
 export const TERMINAL_SIDEBAR_WIDTH_PX = 72;
+/** The desktop card column's name labels, left of each card: at most this wide. */
+export const CARD_NAME_LABEL_MAX_WIDTH_PX = 160;
 /** Grab width of the drag handle on the panel's left edge. */
 export const TERMINAL_DRAWER_RESIZE_HANDLE_PX = 6;
 /** How long a launch (or resume) this client sent waits for its terminal:

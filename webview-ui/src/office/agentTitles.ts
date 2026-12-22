@@ -4,9 +4,18 @@
  * every frame, so it lives outside React like the rest of the office state.
  */
 const titles = new Map<number, string>();
+const titleListeners = new Set<() => void>();
 
 export function setAgentTitle(id: number, title: string | undefined): void {
-  if (title) titles.set(id, title);
+  if (!title || titles.get(id) === title) return;
+  titles.set(id, title);
+  for (const l of titleListeners) l();
+}
+
+/** The card bar's name labels re-render on a change. */
+export function subscribeAgentTitles(listener: () => void): () => void {
+  titleListeners.add(listener);
+  return () => titleListeners.delete(listener);
 }
 
 export function agentTitle(id: number): string | undefined {
@@ -14,7 +23,7 @@ export function agentTitle(id: number): string | undefined {
 }
 
 export function clearAgentTitle(id: number): void {
-  titles.delete(id);
+  if (titles.delete(id)) for (const l of titleListeners) l();
   if (notes.delete(id)) for (const l of noteListeners) l();
 }
 

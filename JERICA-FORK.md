@@ -12,6 +12,7 @@
 | 功能 | 怎麼用 | 主要改在 |
 |---|---|---|
 | 名牌顯示對話標題 | 在聊天室打 `/rename 名字`，3 秒內名牌第一行就會變 | `server/src/agentRuntime.ts`（`refreshAgentTitles`）、`webview-ui/src/office/agentTitles.ts`、`ToolOverlay.tsx`、新訊息 `agentTitle` |
+| 頭像旁的名字 | 桌面右邊那排頭像，每張左邊列出名字（太長截斷，滑鼠點得穿過去到辦公室）；改名或 `/rename` 會跟著變。手機底下那排不顯示 | `AgentCardList.tsx`（`CardNameLabel`）、`AgentCardBar.tsx`、`agentTitles.subscribeAgentTitles` |
 | 點小人切到聊天室 | 點 Claude 聊天面板開的小人，會在側邊欄（或它已開的分頁）切到那個對話 | `adapters/vscode/claudeChatTab.ts` |
 | 右鍵拖曳移動畫面 | 按住右鍵拖；右鍵點一下沒拖，仍是「叫選中的小人走過去」 | `OfficeCanvas.tsx` |
 | 方向鍵移動畫面 | 點一下辦公室再按方向鍵，Shift 加速 | `OfficeCanvas.tsx` |
