@@ -10,7 +10,8 @@ PreToolUse, PostToolUse, PostToolUseFailure, PreCompact, UserPromptSubmit.
 - Every event is forwarded to the office (without tool results: only what the agent is doing).
 - A letter the agent writes to ~/.pixel-agents/outbox/<topic>.md goes to the office's outbox
   with that event; the file here is removed once the office has it. A letter written by a
-  command instead (Bash, PowerShell) goes with the event of the next call that names the folder.
+  command instead (Bash, PowerShell) goes with the event of the next call that names the folder,
+  or at the latest with the turn's end.
 - So does a message to another chat, ~/.pixel-agents/send/<topic>.md (first line "給：<name>"):
   the office hands it over by itself, on this machine or the office's.
 - A conclusion written to ~/.pixel-agents/conclusions/<topic>.md goes to the office's
@@ -81,19 +82,36 @@ def title(path):
     return custom or ai
 
 
-def waiting_letters():
-    """Letters in this machine's outbox/send folders: [(path, {folder, name, content})]."""
+def claim_letters():
+    """Letters in this machine's outbox/send folders, each renamed aside first so two hooks
+    running at once never send the same one: [(claimed path, original path, letter)]."""
     out = []
     for folder in ("outbox", "send"):
         for path in sorted(glob.glob(os.path.join(D, folder, "*.md"))):
+            if len(out) >= MAX_LETTERS:
+                return out
             name = os.path.basename(path)
             if name.startswith(".#") or name.startswith(".~"):
                 continue
+            claimed = "%s.%d.sending" % (path, os.getpid())
             try:
-                out.append((path, {"folder": folder, "name": name, "content": read_text(path)}))
+                os.rename(path, claimed)  # only one hook wins this
+            except OSError:
+                continue
+            try:
+                out.append((claimed, path, {"folder": folder, "name": name, "content": read_text(claimed)}))
             except (OSError, UnicodeDecodeError):
-                pass
-    return out[:MAX_LETTERS]
+                release([(claimed, path, None)])
+    return out
+
+
+def release(claimed):
+    """Not sent: put the letters back for the next try."""
+    for c, path, _ in claimed:
+        try:
+            os.rename(c, path)
+        except OSError:
+            pass
 
 
 def forward(conf, ev):
@@ -300,19 +318,19 @@ def main():
     tool_input = ev.get("tool_input") or {}
     letter = tool_input.get("file_path") if isinstance(tool_input, dict) else None
     carried = []
-    if name == "PostToolUse" and ev.get("tool_name") != "Write":
-        if LETTER_DIRS.search(json.dumps(tool_input, ensure_ascii=False)):
-            carried = waiting_letters()
-            if carried:
-                ev["pixel_letters"] = [l for _, l in carried]
+    # A call that names the folders, or the turn's end (a letter written some other way)
+    if (name == "PostToolUse" and ev.get("tool_name") != "Write"
+            and LETTER_DIRS.search(json.dumps(tool_input, ensure_ascii=False))) or name == "Stop":
+        carried = claim_letters()
+        if carried:
+            ev["pixel_letters"] = [l for _, _, l in carried]
     sent = forward(conf, ev)
     ensure_watcher()
-    if sent:
-        for path, _ in carried:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+    for c, path, _ in carried:
+        try:
+            os.remove(c) if sent else os.rename(c, path)
+        except OSError:
+            pass
 
     # A letter for the office: it has it now, so it doesn't stay here
     if sent and name == "PostToolUse" and ev.get("tool_name") == "Write" and isinstance(letter, str):
