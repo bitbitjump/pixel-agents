@@ -216,7 +216,8 @@ export class Outbox {
             .split(NAME_SEPARATORS)
             .map((n) => n.trim().replace(/^「|」$/g, ''))
         : [topic]; // no "給：" line: the file is named after the one chat it's for
-    const fromAt = lines.findIndex((l) => FROM_LINE.test(l));
+    // Only the remote office writes it, always as the first line: a "From:" in the body is the body
+    const fromAt = FROM_LINE.test(lines[0] ?? '') ? 0 : -1;
     const message = lines
       .filter((_, i) => i !== toAt && i !== fromAt)
       .join('\n')

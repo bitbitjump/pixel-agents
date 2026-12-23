@@ -100,7 +100,8 @@ export class Mailroom {
     } catch {
       return;
     }
-    const fromAt = lines.findIndex((l) => FROM_LINE.test(l));
+    // Only the remote office writes it, always as the first line: a "From:" in the body is the body
+    const fromAt = FROM_LINE.test(lines[0] ?? '') ? 0 : -1;
     const fromSession = fromAt >= 0 ? FROM_LINE.exec(lines[fromAt])![1].trim() : undefined;
     if (fromAt >= 0) lines.splice(fromAt, 1);
     const fromId = fromSession
@@ -111,7 +112,7 @@ export class Mailroom {
       toAt >= 0
         ? TO_LINE.exec(lines[toAt])![1]
             .split(NAME_SEPARATORS)
-            .map((n) => n.trim())
+            .map((n) => n.trim().replace(/^「|」$/g, ''))
         : [];
     if (toAt >= 0) lines.splice(toAt, 1);
     const body = lines.join('\n').trim();
@@ -130,6 +131,7 @@ export class Mailroom {
         missing.push(n);
         continue;
       }
+      if (reached.includes(id)) continue; // named twice (or by two names): one message
       const text =
         `[傳話｜來自「${fromName}」${where}｜${topic}]\n${body}\n\n` +
         `要回話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：${fromName}」，下面寫內容，辦公室會自己送到。`;

@@ -17,7 +17,7 @@ import {
 import { replyInstruction } from './copilotWindow.js';
 import { agentThatWrote } from './fileAuthor.js';
 import { keepNewest } from './keepNewest.js';
-import { isRecordFile } from './recordFile.js';
+import { datedRecords } from './recordFile.js';
 
 /**
  * The whiteboard: a Claude agent pins an operation text for the user's other
@@ -214,17 +214,7 @@ function whiteboardDir(): string {
 
 /** The notes on the board, oldest first. */
 function listNotes(): string[] {
-  const dir = whiteboardDir();
-  try {
-    return fs
-      .readdirSync(dir)
-      .filter(isRecordFile)
-      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-      .sort((a, b) => a.t - b.t)
-      .map((x) => x.f);
-  } catch {
-    return [];
-  }
+  return datedRecords(whiteboardDir()).map((x) => x.f);
 }
 
 const titleOf = (note: string) => note.replace(/\.md$/, '');

@@ -81,7 +81,9 @@ export function sessionRunning(sessionId: string): boolean {
 /** The session that goes by a name (ListAgents' names), case ignored. */
 export function sessionNamed(wanted: string): string | undefined {
   const w = wanted.trim().toLowerCase();
-  return sessions().find((s) => s.name.trim().toLowerCase() === w)?.sessionId;
+  const named = sessions().filter((s) => s.name.trim().toLowerCase() === w);
+  // A crashed session leaves its registry file behind: one still running wins
+  return (named.find((s) => alive(s.pid)) ?? named[0])?.sessionId;
 }
 
 /** The name a running session goes by (what SendMessage takes), if it runs here. */

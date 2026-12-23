@@ -22,13 +22,18 @@ export class AgentNotes {
   private notes: Record<string, AgentNote> = {};
 
   constructor() {
+    this.reload();
+  }
+
+  /** The file as it is now: another window may have written it since. */
+  private reload(): void {
     try {
       const read: unknown = JSON.parse(fs.readFileSync(file(), 'utf8'));
       if (read && typeof read === 'object' && !Array.isArray(read)) {
         this.notes = read as Record<string, AgentNote>;
       }
     } catch {
-      // none yet
+      // none yet (or mid-write: keep what we have)
     }
   }
 
@@ -38,6 +43,8 @@ export class AgentNotes {
 
   /** Change one field; an empty value removes it. */
   set(sessionId: string, field: keyof AgentNote, value: string): void {
+    // Or this window's old copy would write back over another window's change
+    this.reload();
     const entry = { ...this.get(sessionId) };
     const trimmed = value.trim();
     if (trimmed) entry[field] = trimmed;

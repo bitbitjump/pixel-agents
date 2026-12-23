@@ -20,7 +20,7 @@ import {
   WHITEBOARD_SENT_DIR,
 } from './constants.js';
 import type { Notebook } from './notebook.js';
-import { isRecordFile } from './recordFile.js';
+import { datedRecords } from './recordFile.js';
 
 /**
  * The window: Copilot (the user's other agent, which runs the whiteboard's
@@ -394,17 +394,7 @@ export function replyInstruction(title: string): string {
 
 /** Replies waiting in the drop box, oldest first. */
 function replyTitles(): string[] {
-  const dir = repliesDir();
-  try {
-    return fs
-      .readdirSync(dir)
-      .filter(isRecordFile)
-      .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
-      .sort((a, b) => a.t - b.t)
-      .map((x) => x.f.replace(/\.md$/, ''));
-  } catch {
-    return [];
-  }
+  return datedRecords(repliesDir()).map((x) => x.f.replace(/\.md$/, ''));
 }
 
 interface Waiter {
