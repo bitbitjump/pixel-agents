@@ -87,20 +87,28 @@ def claim_letters():
     running at once never send the same one: [(claimed path, original path, letter)]."""
     out = []
     for folder in ("outbox", "send"):
+        where = os.path.join(D, folder)
+        try:
+            # Not glob: it skips names starting with a dot (".36 ..." names a machine)
+            names = sorted(os.listdir(where))
+        except OSError:
+            continue
         # A hook that died mid-send (killed at its timeout) left its claim: put it back
-        for c in glob.glob(os.path.join(D, folder, "*.md.*.sending")):
-            path, pid, _ = c.rsplit(".", 2)
+        for c in names:
+            if not c.endswith(".sending"):
+                continue
             try:
-                if not alive(int(pid)) and not os.path.exists(path):
-                    os.rename(c, path)
+                path, pid, _ = os.path.join(where, c).rsplit(".", 2)
+                if path.endswith(".md") and not alive(int(pid)):
+                    put_back(os.path.join(where, c), path)
             except (OSError, ValueError):
                 pass
-        for path in sorted(glob.glob(os.path.join(D, folder, "*.md"))):
+        for name in names:
             if len(out) >= MAX_LETTERS:
                 return out
-            name = os.path.basename(path)
-            if name.startswith(".#") or name.startswith(".~"):
+            if not name.endswith(".md") or name.startswith(".#") or name.startswith(".~"):
                 continue
+            path = os.path.join(where, name)
             claimed = "%s.%d.sending" % (path, os.getpid())
             try:
                 os.rename(path, claimed)  # only one hook wins this
@@ -113,11 +121,21 @@ def claim_letters():
     return out
 
 
+def put_back(claimed, path):
+    """A claimed letter back under its name; if the agent has written a new letter by that
+    name meanwhile, beside it ("<name>-2.md"), never over it."""
+    target, n = path, 2
+    while os.path.exists(target):
+        target = "%s-%d.md" % (path[:-3], n)
+        n += 1
+    os.rename(claimed, target)
+
+
 def release(claimed):
     """Not sent: put the letters back for the next try."""
     for c, path, _ in claimed:
         try:
-            os.rename(c, path)
+            put_back(c, path)
         except OSError:
             pass
 
