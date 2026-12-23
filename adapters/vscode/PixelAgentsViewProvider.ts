@@ -1908,7 +1908,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         agent.terminalRef.dispose();
         continue;
       }
-      if (agent.title) closeClaudeChatTab(agent.title);
+      // By the conversation's own title, which the tab shows: agent.title may be a
+      // name given in the office, and another chat's tab may go by that
+      const tabTitle = claudeProvider.conversationTitle?.(agent.jsonlFile);
+      if (tabTitle) closeClaudeChatTab(tabTitle);
       this.runtime.dismissalTracker.dismiss(agent.jsonlFile);
       this.runtime.removeAgent(agent.id);
     }

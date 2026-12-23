@@ -87,6 +87,14 @@ def claim_letters():
     running at once never send the same one: [(claimed path, original path, letter)]."""
     out = []
     for folder in ("outbox", "send"):
+        # A hook that died mid-send (killed at its timeout) left its claim: put it back
+        for c in glob.glob(os.path.join(D, folder, "*.md.*.sending")):
+            path, pid, _ = c.rsplit(".", 2)
+            try:
+                if not alive(int(pid)) and not os.path.exists(path):
+                    os.rename(c, path)
+            except (OSError, ValueError):
+                pass
         for path in sorted(glob.glob(os.path.join(D, folder, "*.md"))):
             if len(out) >= MAX_LETTERS:
                 return out
