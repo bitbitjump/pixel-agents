@@ -232,3 +232,7 @@ export const CONCLUSIONS_READ_KEPT_MS = 24 * 60 * 60 * 1000;
 export const COPILOT_SECRET_WAIT_SEC = 4;
 /** A password prompt Copilot stopped at shows its "!" this long at most (the user may have typed it without telling Copilot). */
 export const COPILOT_SECRET_SHOWN_SEC = 10 * 60;
+
+/** Chats sent out of the office whose process still runs (leftChats.ts), and how long they are remembered. */
+export const LEFT_CHATS_FILE = 'left-chats.json';
+export const LEFT_CHATS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;

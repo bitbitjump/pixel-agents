@@ -40,6 +40,11 @@ export class DismissalTracker {
     this.dismissed.delete(toPathKey(path));
   }
 
+  /** When the file was dismissed, while the dismissal holds (undefined otherwise). */
+  dismissedAt(path: string): number | undefined {
+    return this.isDismissed(path) ? this.dismissed.get(toPathKey(path)) : undefined;
+  }
+
   /** True if the file is temporarily dismissed AND still within the cooldown window.
    *  Auto-cleans expired entries (returns false and deletes the stale map entry). */
   isDismissed(path: string): boolean {

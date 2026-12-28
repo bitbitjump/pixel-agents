@@ -128,6 +128,43 @@ describe('fileWatcher dismissal state', () => {
       expect(tracker.isDismissed(file)).toBe(false); // expired
     });
 
+    it('a hook brings a just-closed chat back once the user types into it, not before', () => {
+      const closedAt = Date.now() - 10_000;
+      const before = JSON.stringify({
+        type: 'user',
+        timestamp: new Date(closedAt - 60_000).toISOString(),
+        message: { content: 'an old prompt' },
+      });
+      const file = writeJsonlFile('sess-1.jsonl', `${before}\n`);
+      tracker.dismiss(file, closedAt);
+      const adopt = () =>
+        adoptExternalSessionFromHook(
+          'sess-1',
+          file,
+          projectDir,
+          knownJsonlFiles,
+          nextAgentIdRef,
+          agents,
+          fileWatchers,
+          pollingTimers,
+          waitingTimers,
+          permissionTimers,
+          () => {},
+        );
+
+      adopt(); // its own events after the ×: stays out
+      expect(agents.size).toBe(0);
+
+      const typed = JSON.stringify({
+        type: 'user',
+        timestamp: new Date().toISOString(),
+        message: { content: 'back to work' },
+      });
+      fs.appendFileSync(file, `${typed}\n`);
+      adopt();
+      expect(agents.size).toBe(1);
+    });
+
     it('leaves non-dismissed, recently-modified files adoptable', () => {
       writeJsonlFile('sess-1.jsonl', '{"type":"assistant"}\n');
       // No dismissal entry at all.

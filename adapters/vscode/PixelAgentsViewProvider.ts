@@ -112,6 +112,7 @@ import { installCopilotHooks } from './copilotHooks.js';
 import { copilotChatIsLong, CopilotWatch } from './copilotWatch.js';
 import { CopilotWindow } from './copilotWindow.js';
 import { workspaceDirectories } from './hostDirectories.js';
+import { LeftChats } from './leftChats.js';
 import { Mailroom } from './mailroom.js';
 import { MemoryShelf } from './memoryShelf.js';
 import { Notebook } from './notebook.js';
@@ -157,6 +158,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   /** Messages between chats on different machines (send/), handed over by themselves. */
   private mailroom: Mailroom | null = null;
   private readonly agentNotes = new AgentNotes();
+  private readonly leftChats = new LeftChats();
 
   // Global session scanning dismissal tracking
   private globalDismissedFiles = new Set<string>();
@@ -733,6 +735,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     // an earlier copy failed to save): their SessionStart went elsewhere,
     // and with hooks flowing no scanner would ever find them.
     for (const r of runningSessions()) {
+      // A chat left alone for days (its process kept alive by VS Code restoring
+      // it) stays out: the stale sweep let it go, and a dismissal lasts only
+      // minutes, so every panel reload brought it back. Used again, its
+      // transcript grows and its hooks bring it in.
+      if (untouchedFor(r.transcript, AGENT_STALE_AFTER_MS)) continue;
+      // Sent out with × (or by the sweep), not typed into since: stays out
+      if (this.leftChats.staysOut(r.sessionId, r.transcript)) continue;
       this.runtime.adoptRunningSession(r.sessionId, r.transcript, r.cwd, r.idle);
     }
   }
@@ -1299,6 +1308,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             // External agent -- remove from tracking and dismiss the file
             // so the external scanner doesn't re-adopt it
             this.runtime.dismissalTracker.dismiss(agent.jsonlFile);
+            // Its process runs on: a panel reload would adopt it again
+            if (agent.sessionId && !agent.remoteHost) this.leftChats.record(agent.sessionId);
             this.runtime.removeAgent(message.id);
           }
         }
@@ -1993,6 +2004,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       const tabTitle = claudeProvider.conversationTitle?.(agent.jsonlFile);
       if (tabTitle) closeClaudeChatTab(tabTitle);
       this.runtime.dismissalTracker.dismiss(agent.jsonlFile);
+      if (agent.sessionId) this.leftChats.record(agent.sessionId);
       this.runtime.removeAgent(agent.id);
     }
     this.remoteOffice?.leaveStale(AGENT_STALE_AFTER_MS);
@@ -2044,4 +2056,13 @@ function getWebviewContent(webview: vscode.Webview, extensionUri: vscode.Uri): s
   // Always new: VS Code ignores html identical to what the view shows, and a
   // hot-swapped copy must make the panel reload to hear from it (webviewReady)
   return html.replace('</body>', `<!-- ${Date.now()} --></body>`);
+}
+
+/** A transcript not written for `ms` (or gone). */
+function untouchedFor(transcript: string, ms: number): boolean {
+  try {
+    return Date.now() - fs.statSync(transcript).mtimeMs >= ms;
+  } catch {
+    return true;
+  }
 }

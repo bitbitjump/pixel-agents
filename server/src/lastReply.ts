@@ -6,6 +6,7 @@ const LAST_REPLY_TAIL_BYTES = 2 * 1024 * 1024;
 interface TranscriptRecord {
   type?: string;
   isMeta?: boolean;
+  timestamp?: string;
   message?: { content?: unknown };
 }
 
@@ -59,4 +60,42 @@ export function lastReply(file: string): string {
   } finally {
     fs.closeSync(fd);
   }
+}
+
+/** When the user last typed a prompt into this transcript (ms), read from its end. */
+export function lastPromptAt(file: string): number | undefined {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch {
+    return undefined;
+  }
+  try {
+    const size = fs.fstatSync(fd).size;
+    const start = Math.max(0, size - LAST_REPLY_TAIL_BYTES);
+    const buf = Buffer.alloc(size - start);
+    fs.readSync(fd, buf, 0, buf.length, start);
+    return lastPromptAtFromLines(buf.toString('utf8').split('\n'));
+  } catch {
+    return undefined;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function lastPromptAtFromLines(lines: string[]): number | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    let rec: TranscriptRecord;
+    try {
+      rec = JSON.parse(line) as TranscriptRecord;
+    } catch {
+      continue;
+    }
+    if (!isUserPrompt(rec)) continue;
+    const at = Date.parse(rec.timestamp ?? '');
+    if (Number.isFinite(at)) return at;
+  }
+  return undefined;
 }

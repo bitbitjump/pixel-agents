@@ -46,6 +46,7 @@ import {
 } from './constants.js';
 import { clearContextUsage, seedContextUsage } from './contextUsage.js';
 import type { DismissalTracker } from './dismissalTracker.js';
+import { lastPromptAt } from './lastReply.js';
 import { assignPaletteIfNeeded } from './paletteAssigner.js';
 import { pathsMatch } from './pathKey.js';
 import type { SubagentWatch } from './subagentWatch.js';
@@ -1062,7 +1063,13 @@ export function adoptExternalSessionFromHook(
     }
     // Don't check knownJsonlFiles here -- hooks confirmed this is a real session,
     // and seeded files at startup are in knownJsonlFiles but may become active later.
-    if (dismissalTracker!.isDismissed(transcriptPath)) return;
+    const dismissedAt = dismissalTracker!.dismissedAt(transcriptPath);
+    if (dismissedAt !== undefined) {
+      // Closed with × moments ago, then the user typed into it: they want it back
+      const prompted = lastPromptAt(transcriptPath);
+      if (prompted === undefined || prompted <= dismissedAt) return;
+      dismissalTracker!.clearDismissal(transcriptPath);
+    }
     if (dismissalTracker!.isPermanentlyDismissed(transcriptPath)) return;
     if (isOfficePlumbing(transcriptPath)) return;
 
