@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -144,11 +145,15 @@ function relayOnce(name: string, text: string): Promise<string> {
   } catch {
     return Promise.resolve('error: no relay folder');
   }
+  // A tag the message can't contain: a "</message>" in it would end it early
+  let tag = 'message';
+  while (text.includes(`</${tag}>`) || name.includes(`</${tag}>`))
+    tag = `message-${randomBytes(4).toString('hex')}`;
   const prompt =
-    'You are a relay. Call the SendMessage tool exactly once, with `to` set to the name between <to> and </to> ' +
-    'and `message` set to the text between <message> and </message>, copied exactly, character for character. ' +
+    `You are a relay. Call the SendMessage tool exactly once, with \`to\` set to the name between <to> and </to> ` +
+    `and \`message\` set to the text between <${tag}> and </${tag}>, copied exactly, character for character. ` +
     'Do nothing else. Then answer with the single word ok, or with the error if the tool failed.\n' +
-    `<to>${name}</to>\n<message>${text}</message>`;
+    `<to>${name}</to>\n<${tag}>${text}</${tag}>`;
   return new Promise((resolve) => {
     execFile(
       claudeBinary(),

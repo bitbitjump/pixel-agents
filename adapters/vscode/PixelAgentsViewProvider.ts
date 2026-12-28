@@ -203,6 +203,10 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     );
     this.store.on('agentAdded', (id, agent) => {
       this.sendOrBuffer(agentCreatedMessage(id, agent));
+      // What it is for (its card's hover): sent at load for those already in,
+      // so one that comes in later needs it too
+      const note = agent.sessionId ? this.agentNotes.get(agent.sessionId).note : undefined;
+      if (note) this.sendOrBuffer({ type: 'agentNote', id, note });
     });
     this.store.on('agentRemoved', (id) => {
       this.sendOrBuffer({ type: 'agentClosed', id });
