@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import type { AgentStateStore } from '../../server/src/agentStateStore.js';
-import { AGENTS_LIST_FILE, MAILROOM_POLL_MS, SEND_DIR } from './constants.js';
+import { AGENTS_LIST_FILE, MAILROOM_POLL_MS, SEND_DIR, SEND_FAILED_DIR } from './constants.js';
 import { agentThatWrote } from './fileAuthor.js';
 import type { Delivery } from './outbox.js';
 import { isRecordFile } from './recordFile.js';
@@ -115,7 +115,7 @@ export class Mailroom {
     const fromId = fromSession
       ? [...this.store.entries()].find(([, a]) => a.sessionId === fromSession)?.[0]
       : agentThatWrote(this.store, file);
-    const toAt = lines.findIndex((l) => TO_LINE.test(l));
+    const toAt = toLineAt(lines);
     const names =
       toAt >= 0
         ? TO_LINE.exec(lines[toAt])![1]
@@ -125,10 +125,11 @@ export class Mailroom {
     if (toAt >= 0) lines.splice(toAt, 1);
     const body = lines.join('\n').trim();
     const from = fromId !== undefined ? this.store.get(fromId) : undefined;
-    const fromName =
+    const knownName =
       fromId !== undefined
         ? this.session(fromId)
-        : ((fromSession && this.remoteName?.(fromSession)) ?? '不知道是誰');
+        : (fromSession && this.remoteName?.(fromSession)) || undefined;
+    const fromName = knownName ?? '不知道是誰';
     const where = from?.remoteHost ? `（在 ${from.remoteHost} 上）` : '';
     const missing: string[] = [];
     const reached: number[] = [];
@@ -142,7 +143,9 @@ export class Mailroom {
       if (reached.includes(id)) continue; // named twice (or by two names): one message
       const text =
         `[傳話｜來自「${fromName}」${where}｜${topic}]\n${body}\n\n` +
-        `要回話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：${fromName}」，下面寫內容，辦公室會自己送到。`;
+        (knownName
+          ? `要回話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：${knownName}」，下面寫內容，辦公室會自己送到。`
+          : '辦公室認不出是哪個聊天室寫的，沒辦法直接回信；要回話就先問使用者是誰寄的。');
       let how: Delivery;
       try {
         how = await this.deliver(id, text);
@@ -164,12 +167,15 @@ export class Mailroom {
       );
     }
     if (missing.length || names.length === 0) {
+      // Read and removed already: keep the letter where the user can find it
+      const kept = keepFailed(topic, [names.length ? `給：${names.join('、')}` : '', body]);
       void vscode.window.showWarningMessage(
         `「${fromName}」的傳話「${topic}」` +
           (names.length === 0
             ? '沒寫要給誰（第一行「給：名字」）。'
             : `找不到：${missing.join('、')}。`) +
-          `名字要跟 ~/.pixel-agents/${AGENTS_LIST_FILE} 裡的一樣。`,
+          `名字要跟 ~/.pixel-agents/${AGENTS_LIST_FILE} 裡的一樣。` +
+          (kept ? `信存在 ${kept}。` : ''),
       );
     }
   }
@@ -195,5 +201,29 @@ export class Mailroom {
     } catch {
       // next round
     }
+  }
+}
+
+/** The line naming who a letter is for: the first line with text (after a heading, if the
+ *  letter starts with one). Further down, a "給：" line is part of the message. */
+function toLineAt(lines: string[]): number {
+  let first = lines.findIndex((l) => l.trim() !== '');
+  if (first >= 0 && /^\s*#/.test(lines[first]) && !TO_LINE.test(lines[first])) {
+    const next = lines.findIndex((l, i) => i > first && l.trim() !== '');
+    first = next;
+  }
+  return first >= 0 && TO_LINE.test(lines[first]) ? first : -1;
+}
+
+/** A letter that reached nobody, kept in ~/.pixel-agents/send-failed/ (its path, if written). */
+function keepFailed(topic: string, parts: string[]): string | undefined {
+  const dir = path.join(os.homedir(), '.pixel-agents', SEND_FAILED_DIR);
+  const file = path.join(dir, `${topic}-${Date.now()}.md`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `${parts.filter(Boolean).join('\n')}\n`);
+    return `~/.pixel-agents/${SEND_FAILED_DIR}/${path.basename(file)}`;
+  } catch {
+    return undefined;
   }
 }

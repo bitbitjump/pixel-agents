@@ -134,6 +134,8 @@ export const REMOTE_OFFICE_AGENTS_PATH = '/agents';
 export const REMOTE_OFFICE_SCRIPT_PATH = '/remote-hook.py';
 /** Messages between chats SendMessage can't carry (another machine), under ~/.pixel-agents/. */
 export const SEND_DIR = 'send';
+/** Letters from send/ that reached nobody, kept for the user. */
+export const SEND_FAILED_DIR = 'send-failed';
 export const MAILROOM_POLL_MS = 2_000;
 /** Who is in the office, under ~/.pixel-agents/ (for agents writing to send/). */
 export const AGENTS_LIST_FILE = 'agents.md';
