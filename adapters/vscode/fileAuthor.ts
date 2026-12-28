@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as path from 'path';
 
 import type { AgentStateStore } from '../../server/src/agentStateStore.js';
 import { FILE_AUTHOR_TAIL_BYTES, PIXEL_AGENTS_DIR } from './constants.js';
@@ -13,9 +14,16 @@ const OFFICE_DIR_MARK = `/${PIXEL_AGENTS_DIR}/`;
  */
 export function agentThatWrote(store: AgentStateStore, file: string): number | undefined {
   // A command may name it "~/.pixel-agents/…" (cat > ~/…): matched from the
-  // office folder on, a full path and a ~ path both count
+  // office folder on, a full path and a ~ path both count. Failing that, a
+  // command run inside the office folder named only "<folder>/<name>".
   const at = file.lastIndexOf(OFFICE_DIR_MARK);
-  const needle = at >= 0 ? file.slice(at) : file;
+  const fromOffice = at >= 0 ? file.slice(at) : file;
+  const short = path.join(path.basename(path.dirname(file)), path.basename(file));
+  return newestNaming(store, fromOffice) ?? newestNaming(store, short);
+}
+
+/** The most recently active local agent whose transcript's end contains `needle`. */
+function newestNaming(store: AgentStateStore, needle: string): number | undefined {
   let best: { id: number; mtime: number } | undefined;
   for (const [id, agent] of store.entries()) {
     if (id <= 0 || agent.remoteHost || !agent.jsonlFile) continue;
