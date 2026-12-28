@@ -118,6 +118,14 @@ export const REMOTE_MAX_LETTERS = 10;
 export const REMOTE_SEEN_AT_STEP_MS = 60 * 60 * 1000;
 /** How often the guest book's signature count is checked. */
 export const REMOTE_GUESTS_POLL_MS = 3000;
+/** A session id another machine names (it goes back into that machine's allow list). */
+export const REMOTE_SESSION_ID = /^[0-9a-f-]{8,64}$/i;
+/** A remote chat's name is cut to this many characters. */
+export const REMOTE_TITLE_MAX = 80;
+/** Chats waiting to join, per machine, at most. */
+export const REMOTE_WAITING_MAX = 20;
+/** A machine's list of chats waiting to join counts while its watcher called this lately (it calls every 5 s). */
+export const REMOTE_WAITING_FRESH_MS = 60_000;
 /** A remote agent's conclusion: onto this office's meeting table. */
 export const REMOTE_CONCLUSION_FILE = /\/\.pixel-agents\/conclusions\/([^/]+\.md)$/;
 /** Who is in the office, for the remote machines' scripts (agents.md there). */

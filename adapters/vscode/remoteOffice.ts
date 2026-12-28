@@ -29,6 +29,10 @@ import {
   REMOTE_OFFICE_SCRIPT_PATH,
   REMOTE_OUTBOX_FILE,
   REMOTE_SEEN_AT_STEP_MS,
+  REMOTE_SESSION_ID,
+  REMOTE_TITLE_MAX,
+  REMOTE_WAITING_FRESH_MS,
+  REMOTE_WAITING_MAX,
 } from './constants.js';
 import { isRecordFile } from './recordFile.js';
 
@@ -179,9 +183,13 @@ export class RemoteOffice {
         const host = url.searchParams.get('host');
         const alive = url.searchParams.get('alive');
         if (host && alive !== null) this.prune(host, new Set(alive.split(',').filter(Boolean)));
+        // ...and which of them aren't allowed to join yet: the guest book offers them
+        const waiting = host ? this.noteWaiting(host, url.searchParams.get('waiting')) : [];
+        // Those the user signed in here: the machine adds them to its own list
+        const register = waiting.filter((sid) => this.config.sessions?.[sid]?.host === host);
         res
           .writeHead(200, { 'Content-Type': 'application/json' })
-          .end(JSON.stringify({ agents: this.agentList?.() ?? [] }));
+          .end(JSON.stringify({ agents: this.agentList?.() ?? [], register }));
         return;
       }
       if (isScript) {
@@ -406,6 +414,59 @@ export class RemoteOffice {
     if (count === this.shownGuests && !force) return;
     this.shownGuests = count;
     this.store.broadcast({ type: 'remoteGuests', count });
+  }
+
+  /** Each machine's running chats that don't take part yet, as its watcher last said. */
+  private waiting = new Map<
+    string,
+    { at: number; chats: Array<{ sessionId: string; name: string }> }
+  >();
+
+  /** A watcher's list of chats not yet allowed: kept for the guest book; their ids back. */
+  private noteWaiting(host: string, raw: string | null): string[] {
+    if (raw === null) return [];
+    let chats: Array<{ sessionId: string; name: string }> = [];
+    try {
+      const list: unknown = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        chats = list
+          .filter(
+            (e): e is [string, string] =>
+              Array.isArray(e) &&
+              typeof e[0] === 'string' &&
+              REMOTE_SESSION_ID.test(e[0]) &&
+              typeof e[1] === 'string',
+          )
+          .slice(0, REMOTE_WAITING_MAX)
+          .map(([sessionId, name]) => ({ sessionId, name: name.slice(0, REMOTE_TITLE_MAX) }));
+      }
+    } catch {
+      // an older watcher, or garbled: nothing offered
+    }
+    this.waiting.set(host, { at: Date.now(), chats });
+    return chats.map((c) => c.sessionId);
+  }
+
+  /** Chats running on other machines that could join (their watcher reported them lately). */
+  candidates(): Array<{ sessionId: string; host: string; name: string }> {
+    const now = Date.now();
+    const out: Array<{ sessionId: string; host: string; name: string }> = [];
+    for (const [host, w] of this.waiting) {
+      if (now - w.at > REMOTE_WAITING_FRESH_MS) continue;
+      for (const c of w.chats) if (!this.config.sessions?.[c.sessionId]) out.push({ ...c, host });
+    }
+    return out;
+  }
+
+  /** Sign a chat in: in the office now; its machine allows it on its watcher's next call. */
+  register(sessionId: string, host: string, name: string): void {
+    if (!this.server) return;
+    this.config.sessions ??= {};
+    this.config.sessions[sessionId] = { host, title: name || undefined, seenAt: Date.now() };
+    writeConfig(this.config);
+    this.ensureAgent(sessionId, host);
+    this.label(sessionId, host, name || undefined);
+    this.refresh();
   }
 
   /** Where the office listens for other machines, if it does. */

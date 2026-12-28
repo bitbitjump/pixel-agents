@@ -5,7 +5,9 @@ Install on the remote machine as ~/.pixel-agents/remote-hook.py and register it 
 ~/.claude/settings.json for: SessionStart, Stop, PermissionRequest, Notification,
 PreToolUse, PostToolUse, PostToolUseFailure, PreCompact, UserPromptSubmit.
 
-- Only sessions listed in ~/.pixel-agents/remote-sessions (one id per line) take part.
+- Only sessions listed in ~/.pixel-agents/remote-sessions (one id per line) take part. The
+  watcher tells the office which named ones don't yet; one the user signs in at the office's
+  guest book is added to that list here.
 - ~/.pixel-agents/remote.json: {"url": "http://<office>:<port>/hook", "token": "...", "name": "<this machine>"}
 - Every event is forwarded to the office (without tool results: only what the agent is doing).
 - A letter the agent writes to ~/.pixel-agents/outbox/<topic>.md goes to the office's outbox
@@ -47,10 +49,26 @@ def read_text(path):
         return f.read()
 
 
+def allow(sid):
+    """Add a session to remote-sessions (the user signed it in at the office's guest book)."""
+    if allowed(sid):
+        return
+    path = os.path.join(D, "remote-sessions")
+    try:
+        text = read_text(path)
+    except OSError:
+        text = ""
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(("\n" if text and not text.endswith("\n") else "") + sid + "\n")
+
+
 def allowed(sid):
     """Whether this session takes part: listed in remote-sessions, or "*" there (every session)."""
-    allow = {l.strip() for l in read_text(os.path.join(D, "remote-sessions")).splitlines() if l.strip()}
-    return "*" in allow or sid in allow
+    try:
+        listed = {l.strip() for l in read_text(os.path.join(D, "remote-sessions")).splitlines() if l.strip()}
+    except OSError:
+        listed = set()  # none yet: nobody takes part
+    return "*" in listed or sid in listed
 
 
 def load_conf():
@@ -302,11 +320,20 @@ def watch():
     while True:
         try:
             conf = load_conf()
+            live = sessions()
             try:
-                # Tells the office which sessions still run here: it drops the ones that ended
+                # Tells the office which sessions still run here (it drops the ones that ended)
+                # and which named ones don't take part yet (its guest book offers them)
                 host = conf.get("name") or socket.gethostname()
-                agents = get(conf, "/agents?host=%s&alive=%s" % (
-                    urllib.parse.quote(host), urllib.parse.quote(",".join(live_ids())))).get("agents", [])
+                waiting = [[sid, (s.get("name") or "")[:80]] for sid, s in live.items()
+                           if not allowed(sid) and s.get("kind") in (None, "interactive")][:20]
+                answer = get(conf, "/agents?host=%s&alive=%s&waiting=%s" % (
+                    urllib.parse.quote(host), urllib.parse.quote(",".join(live_ids())),
+                    urllib.parse.quote(json.dumps(waiting, ensure_ascii=False))))
+                for sid in answer.get("register") or []:
+                    if sid in live:
+                        allow(sid)  # the user signed it in at the office
+                agents = answer.get("agents", [])
                 lines = ["# 辦公室裡的聊天室", "", "傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。", ""]
                 for a in agents:
                     shown = "（辦公室裡叫「%s」，兩個名字都可以）" % a["shownAs"] if a.get("shownAs") else ""
@@ -316,7 +343,6 @@ def watch():
                     f.write("\n".join(lines) + "\n")
             except Exception:
                 pass
-            live = sessions()
             for sid, s in live.items():
                 if not allowed(sid) or s.get("status") not in ("idle", None):
                     continue  # busy: its turn's end (the Stop hook) takes the mail

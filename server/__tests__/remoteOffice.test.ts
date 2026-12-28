@@ -159,6 +159,61 @@ describe('RemoteOffice', () => {
     expect(saved.sessions[SID]).toBeDefined();
   });
 
+  it('the guest book: a machine reports chats not taking part, the user signs one in, the machine is told to allow it; × forgets it', async () => {
+    const dir = path.join(os.homedir(), '.pixel-agents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'remote-office.json'),
+      JSON.stringify({ enabled: true, host: '127.0.0.1', port: PORT, token: TOKEN }),
+    );
+    const store = new AgentStateStore();
+    store.setAdapter(adapter());
+    runtime = new AgentRuntime(store, claudeProvider);
+    office = new RemoteOffice(runtime, store);
+    office.start();
+    await new Promise((r) => setTimeout(r, 100));
+
+    const OTHER = '61b4b77d-7fce-4376-a4b2-7839ee6c7818';
+    const agents = async (q: string) =>
+      (await (
+        await fetch(`http://127.0.0.1:${PORT}/agents?${q}`, {
+          headers: { Authorization: `Bearer ${TOKEN}` },
+        })
+      ).json()) as { register: string[] };
+    const waiting = encodeURIComponent(
+      JSON.stringify([
+        [SID, '網頁擴充'],
+        [OTHER, '另一個'],
+        ['not an id', 'x'],
+      ]),
+    );
+    expect((await agents(`host=desk52&alive=${SID},${OTHER}&waiting=${waiting}`)).register).toEqual(
+      [],
+    );
+    expect(office.candidates()).toEqual([
+      { sessionId: SID, name: '網頁擴充', host: 'desk52' },
+      { sessionId: OTHER, name: '另一個', host: 'desk52' },
+    ]);
+
+    // Signed in: in the office at once, offered no more, and its machine is told to allow it
+    office.register(SID, 'desk52', '網頁擴充');
+    const here = () => [...store.values()].find((a) => a.sessionId === SID);
+    await until(() => here() !== undefined);
+    expect(here()?.remoteHost).toBe('desk52');
+    expect(here()?.title).toBe('網頁擴充');
+    expect(office.candidates().map((c) => c.sessionId)).toEqual([OTHER]);
+    expect((await agents(`host=desk52&alive=${SID},${OTHER}&waiting=${waiting}`)).register).toEqual(
+      [SID],
+    );
+    // Another machine reporting the same id is not told to allow it
+    expect((await agents(`host=elsewhere&alive=${SID}&waiting=${waiting}`)).register).toEqual([]);
+    expect(office.registrations().map((r) => r.sessionId)).toEqual([SID]);
+
+    office.forget(SID);
+    expect(here()).toBeUndefined();
+    expect(office.registrations()).toEqual([]);
+  });
+
   it('comes back on its next event after it was taken out of the office', async () => {
     const dir = path.join(os.homedir(), '.pixel-agents');
     fs.mkdirSync(dir, { recursive: true });
@@ -270,6 +325,7 @@ describe('RemoteOffice', () => {
     const get = (p: string) =>
       fetch(`http://127.0.0.1:${PORT}${p}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
     expect(await (await get('/agents')).json()).toEqual({
+      register: [],
       agents: [{ name: '本機', status: '閒' }],
     });
     expect(await (await get('/remote-hook.py')).text()).toContain('def watch()');

@@ -1992,7 +1992,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
    *  Claude Code chat tab is closed (the conversation stays: it can be resumed).
    *  Ones in the middle of a turn stay. Agents on other machines leave after as
    *  long without an event (their tabs are out of reach). */
-  /** The other machines' chats the office remembers: see them, send one out. */
+  /** The guest book: the other machines' chats the office remembers (see them, send one
+   *  out) and the ones running there that could sign in. */
   async showRemoteSessions(): Promise<void> {
     const office = this.remoteOffice;
     const address = office?.address;
@@ -2003,34 +2004,64 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       return;
     }
     const list = office.registrations();
-    if (list.length === 0) {
+    const waiting = office.candidates();
+    if (list.length === 0 && waiting.length === 0) {
       void vscode.window.showInformationMessage(
-        `遠端辦公室在 ${address}，還沒有別台的聊天室登記。`,
+        `遠端辦公室在 ${address}，還沒有別台的聊天室登記，別台也沒有等著登記的（別台要先裝好 remote-hook.py，且聊天室有名字）。`,
       );
       return;
     }
     const now = Date.now();
     const days = Math.round(AGENT_STALE_AFTER_MS / 86_400_000);
-    const pick = await vscode.window.showQuickPick(
-      list.map((r) => ({
+    type Item = vscode.QuickPickItem & {
+      out?: (typeof list)[number];
+      join?: (typeof waiting)[number];
+    };
+    const items: Item[] = [];
+    if (list.length > 0) items.push({ label: '已登記', kind: vscode.QuickPickItemKind.Separator });
+    for (const r of list)
+      items.push({
         label: r.title ?? `（沒有標題）${r.sessionId.slice(0, 8)}`,
         description: r.host,
         detail: [
           r.inOffice ? '在辦公室' : '不在辦公室',
           `上次動靜 ${timeAgo(now - r.seenAt)}前`,
           `${days} 天沒動會自己離開，還剩 ${timeAgo(Math.max(0, r.seenAt + AGENT_STALE_AFTER_MS - now))}`,
+          '選它可以移出',
         ].join(' · '),
-        registration: r,
-      })),
-      { title: `遠端登記（${address}）`, placeHolder: '選一個可以把它移出辦公室' },
-    );
-    if (!pick) return;
+        out: r,
+      });
+    if (waiting.length > 0)
+      items.push({ label: '別台開著、還沒登記', kind: vscode.QuickPickItemKind.Separator });
+    for (const c of waiting)
+      items.push({
+        label: `$(add) ${c.name || c.sessionId.slice(0, 8)}`,
+        description: c.host,
+        detail: '選它可以登記：它會出現在辦公室，動靜轉送到這台',
+        join: c,
+      });
+    const pick = await vscode.window.showQuickPick(items, {
+      title: `訪客登記簿（${address}）`,
+      placeHolder: '選已登記的可以移出，選還沒登記的可以登記',
+    });
+    if (pick?.join) {
+      const c = pick.join;
+      const ok = await vscode.window.showInformationMessage(
+        `登記「${c.name || c.sessionId.slice(0, 8)}」（${c.host}）？它會出現在辦公室，之後的動靜都會轉送到這台。`,
+        { modal: true },
+        '登記',
+      );
+      if (ok === '登記') office.register(c.sessionId, c.host, c.name);
+      return;
+    }
+    if (!pick?.out) return;
+    const r = pick.out;
     const out = await vscode.window.showWarningMessage(
-      `把「${pick.label}」（${pick.description}）移出辦公室並刪掉登記？它之後有動靜會自己再登記回來。`,
+      `把「${pick.label}」（${r.host}）移出辦公室並刪掉登記？它之後有動靜會自己再登記回來。`,
       { modal: true },
       '移出',
     );
-    if (out === '移出') office.forget(pick.registration.sessionId);
+    if (out === '移出') office.forget(r.sessionId);
   }
 
   private leaveStaleChats(): void {
