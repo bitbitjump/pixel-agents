@@ -173,10 +173,7 @@ export class CopilotWindow {
     if (pick !== '交給它') return; // closed: the pigeon stays, ask again next click
     // Handed over on its own while the question was open
     if (this.handing.has(title) || !fs.existsSync(file)) return;
-    const how = await this.deliver(
-      waiter.id,
-      `[窗戶] Copilot 回覆了你貼在白板的「${title}」，讀完再接著做：\n\n${body}`,
-    );
+    const how = await this.deliver(waiter.id, pigeonReport(title, body));
     // The agent's message carries the reply now (unless Copilot wrote more meanwhile)
     if (replyHolds(title, body)) this.discard(title);
     else this.refresh();
@@ -241,8 +238,8 @@ export class CopilotWindow {
       how = await this.deliver(
         waiter.id,
         stopped
-          ? `[窗戶] Copilot 做你貼在白板的「${waiter.title}」做到一半停下來了（可能在問使用者），讀完判斷要不要提醒使用者：\n\n${body.slice(STOPPED_MARK.length).trim()}`
-          : `[窗戶] Copilot 回覆了你貼在白板的「${waiter.title}」，讀完再接著做：\n\n${body}`,
+          ? pigeonStopped(waiter.title, body.slice(STOPPED_MARK.length).trim())
+          : pigeonReport(waiter.title, body),
       );
     } catch {
       putBack(taking, replyPath(waiter.title)); // tried again next round
@@ -465,4 +462,23 @@ function readWaiters(): Waiter[] {
   } catch {
     return [];
   }
+}
+
+/** What an agent gets with a pigeon: Copilot's report, and that the user hears the outcome
+ *  (an agent that read it and ended its turn without a word left the user guessing). */
+function pigeonReport(title: string, body: string): string {
+  return (
+    `[窗戶] Copilot 回覆了你貼在白板的「${title}」。讀完再接著做；這一輪結束前一定要用幾句話跟使用者說結論：` +
+    'Copilot 做了什麼、結果成功還是哪裡不對（照它的回報，不要猜）、接下來你要做什麼或要使用者決定什麼。' +
+    `不要讀完就安靜結束。\n\n${body}`
+  );
+}
+
+/** A pigeon with Copilot's words from a stop (it may be asking the user something). */
+function pigeonStopped(title: string, words: string): string {
+  return (
+    `[窗戶] Copilot 做你貼在白板的「${title}」做到一半停下來了（可能在問使用者）。` +
+    '讀完一定要跟使用者說：它停在哪一步、為什麼停、要使用者去 Copilot 那邊做什麼（例如輸入密碼、按允許），或不用管。' +
+    `不要讀完就安靜結束。\n\n${words}`
+  );
 }
