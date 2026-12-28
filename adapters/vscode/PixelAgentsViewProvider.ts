@@ -354,7 +354,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const purpose = this.purposeOf(id);
     return (
       `\n\n（這則是使用者在辦公室點選「${name}」${purpose ? `（${purpose}）` : ''}送來的，可能點錯人。` +
-      '如果這件事明顯不屬於你的專案或用途，先不要動手，回覆使用者「這好像該給別的聊天室」並說明理由。）'
+      '如果這件事明顯不屬於你的專案或用途，照 ~/.claude/CLAUDE.md「接到跟前面不一樣的工作」轉交給負責的聊天室，再告訴使用者轉給了誰。）'
     );
   }
 
