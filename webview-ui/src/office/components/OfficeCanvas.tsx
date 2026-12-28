@@ -213,7 +213,11 @@ export function OfficeCanvas({
         // Build selection render state
         const selectionRender: SelectionRenderState = {
           selectedAgentId: officeState.selectedAgentId,
-          hoveredAgentId: officeState.hoveredAgentId,
+          // Carrying an agent: outline the one it would meet if let go now
+          hoveredAgentId:
+            officeState.heldAgentId !== null
+              ? officeState.heldMeetTarget()
+              : officeState.hoveredAgentId,
           hoveredTile: officeState.hoveredTile,
           seats: officeState.seats,
           characters: officeState.characters,

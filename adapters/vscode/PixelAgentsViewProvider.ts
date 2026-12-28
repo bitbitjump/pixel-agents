@@ -328,6 +328,59 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
    * input box (Claude Code cannot be told to send it), and on the clipboard
    * for when the tab was already open and Claude Code would not fill it.
    */
+  /** What an agent is for, to tell chats apart when picking one: what the user
+   *  wrote on its card, else the project it runs in; and its machine. */
+  private purposeOf(id: number): string | undefined {
+    const agent = this.store.get(id);
+    if (!agent) return undefined;
+    const note = agent.sessionId ? this.agentNotes.get(agent.sessionId).note : undefined;
+    const project = agent.directoryName ?? path.basename(agent.projectDir ?? '').replace(/^-+/, '');
+    const what = note || (project ? `專案 ${project}` : undefined);
+    const where = agent.remoteHost ? `在 ${agent.remoteHost}` : undefined;
+    return [what, where].filter(Boolean).join('，') || undefined;
+  }
+
+  /** A name with what it is for: 「名字」（用途）. */
+  private labelOf(id: number): string {
+    const name = this.store.get(id)?.title ?? `Agent ${id}`;
+    const purpose = this.purposeOf(id);
+    return purpose ? `「${name}」（${purpose}）` : `「${name}」`;
+  }
+
+  /** Added to what the user sends from the office: they pick by pointing at a
+   *  character, and a wrong pick would have one chat do another's work. */
+  private pickedNote(id: number): string {
+    const name = this.store.get(id)?.title ?? `Agent ${id}`;
+    const purpose = this.purposeOf(id);
+    return (
+      `\n\n（這則是使用者在辦公室點選「${name}」${purpose ? `（${purpose}）` : ''}送來的，可能點錯人。` +
+      '如果這件事明顯不屬於你的專案或用途，先不要動手，回覆使用者「這好像該給別的聊天室」並說明理由。）'
+    );
+  }
+
+  /** Pick another agent to pass it to (the first pick was wrong). */
+  private async pickOther(exclude: number[], title: string): Promise<number | undefined> {
+    const items = [...this.store.entries()]
+      .filter(([id]) => id > 0 && !exclude.includes(id))
+      .map(([id, a]) => ({
+        label: a.title ?? `Agent ${id}`,
+        description: this.purposeOf(id),
+        id,
+      }));
+    if (items.length === 0) {
+      void vscode.window.showInformationMessage('辦公室裡沒有其他聊天室了。');
+      return undefined;
+    }
+    return (
+      await vscode.window.showQuickPick(items, {
+        title,
+        placeHolder: '要給誰？（可以打名字或用途篩選）',
+        matchOnDescription: true,
+        ignoreFocusOut: true,
+      })
+    )?.id;
+  }
+
   private async pairAgents(fromId: number, toId: number): Promise<void> {
     const from = this.store.get(fromId);
     const to = this.store.get(toId);
@@ -338,7 +391,9 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const PASS_ON = '只傳一句話';
     // What's typed here is the message itself (typing used to just filter the
     // two choices away, and Enter did nothing)
-    type Choice = vscode.QuickPickItem & { mode: 'discuss' | 'passOn' | 'typed' };
+    type Choice = vscode.QuickPickItem & {
+      mode: 'discuss' | 'passOn' | 'typed' | 'swap' | 'retarget';
+    };
     const choices: Choice[] = [
       {
         label: DISCUSS,
@@ -352,9 +407,22 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         alwaysShow: true,
         mode: 'passOn',
       },
+      // Picked by pointing at characters: a wrong pick is put right here
+      {
+        label: '$(arrow-swap) 對調方向',
+        description: `改成「${toName}」→「${fromName}」`,
+        alwaysShow: true,
+        mode: 'swap',
+      },
+      {
+        label: '$(person) 換一個對象',
+        description: `「${fromName}」改傳給別的聊天室`,
+        alwaysShow: true,
+        mode: 'retarget',
+      },
     ];
     const qp = vscode.window.createQuickPick<Choice>();
-    qp.title = `「${fromName}」→「${toName}」`;
+    qp.title = `${this.labelOf(fromId)} →${this.labelOf(toId)}`;
     qp.placeholder = '選一種，或直接打要傳的話按 Enter';
     qp.ignoreFocusOut = true;
     qp.items = choices;
@@ -389,6 +457,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     );
     qp.dispose();
     if (!picked) return;
+    if (picked.mode === 'swap') return this.pairAgents(toId, fromId);
+    if (picked.mode === 'retarget') {
+      const other = await this.pickOther([fromId, toId], `「${fromName}」要傳給誰？`);
+      if (other !== undefined) await this.pairAgents(fromId, other);
+      return;
+    }
     if (picked.mode === 'discuss') {
       await this.startDiscussion(fromId, [toId]);
       return;
@@ -397,7 +471,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       picked.mode === 'typed'
         ? picked.text
         : await vscode.window.showInputBox({
-            title: `「${fromName}」→「${toName}」`,
+            title: `${this.labelOf(fromId)} →${this.labelOf(toId)}`,
             prompt: `要「${fromName}」跟「${toName}」說什麼？`,
             placeHolder: '例如：把你剛剛的改動同步給他',
             ignoreFocusOut: true,
@@ -410,7 +484,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const handoff =
       `[來自另一個聊天室「${fromName}」的交接] 使用者請你：${request}。${where}` +
       // Across machines neither can read the other: answers go by letter
-      (from.remoteHost || to.remoteHost ? `\n\n${replyHow(`給${fromName}`, fromName)}` : '');
+      (from.remoteHost || to.remoteHost ? `\n\n${replyHow(`給${fromName}`, fromName)}` : '') +
+      this.pickedNote(toId);
     const how = await this.deliver(toId, handoff);
     this.store.broadcast({ type: 'agentsTalk', ids: [fromId, toId], waitFor: [toId] });
     void vscode.window.showInformationMessage(this.deliveryNote(toName, how, to.remoteHost));
@@ -433,7 +508,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     const names = others.map((o) => this.addressOf(o.id));
     const topic = (
       await vscode.window.showInputBox({
-        title: `討論：「${hostName}」和${names.map((n) => `「${n}」`).join('、')}`,
+        title: `討論：${this.labelOf(hostId)} 和 ${others.map((o) => this.labelOf(o.id)).join('、')}`,
         prompt: '要他們討論什麼？（他們會自己談到有結論，結論放在會議桌的筆記本）',
         placeHolder: '例如：新 UI 的欄位要不要跟舊版一樣',
         ignoreFocusOut: true,
@@ -450,7 +525,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       (remote
         ? '有人在別台電腦上，ListAgents 列不到：跟他傳話就寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，' +
           '下面寫內容，辦公室會自己送到、對方也用同樣方法回你（名單在 ~/.pixel-agents/agents.md）。結論檔照樣寫。'
-        : '');
+        : '') +
+      this.pickedNote(hostId);
     const how = await this.deliver(hostId, text);
     this.store.broadcast({
       type: 'agentsTalk',
@@ -671,7 +747,6 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (agents.length === 0) return false;
     const nameOf = (a: { id: number; agent: { title?: string } }) =>
       a.agent.title ?? `Agent ${a.id}`;
-    const names = agents.map(nameOf);
     if (agents.length >= 2) {
       // Talk it over to a conclusion (one of them leads), or just say something to all
       const SAY = '對大家說一句話';
@@ -684,7 +759,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         { label: SAY, description: '每位都收到同一則交代', id: -1 },
       ];
       const pick = await vscode.window.showQuickPick(picks, {
-        title: `會議桌：${names.join('、')}`,
+        title: `會議桌：${agents.map((a) => this.labelOf(a.id)).join('、')}`,
         ignoreFocusOut: true,
       });
       if (!pick) return false;
@@ -696,7 +771,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       }
     }
     const ask = await vscode.window.showInputBox({
-      title: `會議桌：${names.join('、')}`,
+      title: `會議桌：${agents.map((a) => this.labelOf(a.id)).join('、')}`,
       prompt: `要跟會議桌上的 ${agents.length} 位說什麼？`,
       placeHolder: '例如：大家把各自的進度整理一下，互相確認有沒有衝突',
       ignoreFocusOut: true,
@@ -726,7 +801,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
                 .map(nameOf)
                 .join('、'),
             )}`
-          : '');
+          : '') +
+        this.pickedNote(a.id);
       const how = await this.deliver(a.id, text);
       if (how !== 'sent') notes.push(this.deliveryNote(nameOf(a), how, a.agent.remoteHost));
     }

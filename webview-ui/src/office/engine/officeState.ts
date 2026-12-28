@@ -901,17 +901,7 @@ export class OfficeState {
       { col, row: Math.floor(ch.y / TILE_SIZE) },
     ];
     const letGo = { x: ch.x, y: ch.y };
-    let best: { col: number; row: number } | null = null;
-    let bestDist = Infinity;
-    for (const t of this.walkableTiles) {
-      const dx = t.col * TILE_SIZE + TILE_SIZE / 2 - ch.x;
-      const dy = t.row * TILE_SIZE + TILE_SIZE / 2 - ch.y;
-      const d = dx * dx + dy * dy;
-      if (d < bestDist) {
-        bestDist = d;
-        best = t;
-      }
-    }
+    const best = this.nearestWalkable(ch.x, ch.y);
     if (best) {
       ch.tileCol = best.col;
       ch.tileRow = best.row;
@@ -946,21 +936,7 @@ export class OfficeState {
     // to pass on). It turns to face the other and lingers a while.
     // Beside it where it now stands, or where it was let go (the other may sit
     // in its chair behind a desk, with no free tile right next to it)
-    let nextToId: number | null = null;
-    let nearest = Infinity;
-    const reach = AGENT_MEET_DROP_RADIUS_TILES * TILE_SIZE;
-    for (const other of this.characters.values()) {
-      if (other.id === id || other.isSubagent || other.matrixEffect) continue;
-      const dc = other.tileCol - ch.tileCol;
-      const dr = other.tileRow - ch.tileRow;
-      const fromLetGo = Math.max(Math.abs(other.x - letGo.x), Math.abs(other.y - letGo.y));
-      const adjacent = Math.max(Math.abs(dc), Math.abs(dr)) <= 1;
-      if (!adjacent && fromLetGo > reach) continue;
-      const d = adjacent ? Math.min(fromLetGo, TILE_SIZE) : fromLetGo;
-      if (d >= nearest) continue;
-      nearest = d;
-      nextToId = other.id;
-    }
+    const nextToId = this.meetingWith(id, { col: ch.tileCol, row: ch.tileRow }, letGo);
     const other = nextToId !== null ? this.characters.get(nextToId) : undefined;
     if (other) {
       const dc = other.tileCol - ch.tileCol;
@@ -976,6 +952,67 @@ export class OfficeState {
       nextToId,
       meeting: false,
     };
+  }
+
+  /** The walkable tile whose centre is nearest a point (where a held agent lands). */
+  private nearestWalkable(x: number, y: number): { col: number; row: number } | null {
+    let best: { col: number; row: number } | null = null;
+    let bestDist = Infinity;
+    for (const t of this.walkableTiles) {
+      const dx = t.col * TILE_SIZE + TILE_SIZE / 2 - x;
+      const dy = t.row * TILE_SIZE + TILE_SIZE / 2 - y;
+      const d = dx * dx + dy * dy;
+      if (d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  /** Whom an agent put down on `tile` (let go at `letGo`) meets: another agent
+   *  beside that tile, or near where it was let go (one sitting behind a desk
+   *  has no free tile right next to it). The nearest wins. */
+  private meetingWith(
+    id: number,
+    tile: { col: number; row: number },
+    letGo: { x: number; y: number },
+  ): number | null {
+    let nextToId: number | null = null;
+    let nearest = Infinity;
+    const reach = AGENT_MEET_DROP_RADIUS_TILES * TILE_SIZE;
+    for (const other of this.characters.values()) {
+      if (other.id === id || other.isSubagent || other.matrixEffect) continue;
+      const dc = other.tileCol - tile.col;
+      const dr = other.tileRow - tile.row;
+      const fromLetGo = Math.max(Math.abs(other.x - letGo.x), Math.abs(other.y - letGo.y));
+      const adjacent = Math.max(Math.abs(dc), Math.abs(dr)) <= 1;
+      if (!adjacent && fromLetGo > reach) continue;
+      const d = adjacent ? Math.min(fromLetGo, TILE_SIZE) : fromLetGo;
+      if (d >= nearest) continue;
+      nearest = d;
+      nextToId = other.id;
+    }
+    return nextToId;
+  }
+
+  /** While an agent is carried: whom it would meet if let go now (outlined, so
+   *  a wrong pick shows before the drop). None over the meeting table. */
+  heldMeetTarget(): number | null {
+    const id = this.heldAgentId;
+    const ch = id !== null ? this.characters.get(id) : undefined;
+    if (id === null || !ch) return null;
+    const col = Math.floor(ch.x / TILE_SIZE);
+    const table = this.meetingTable();
+    const overTable =
+      table &&
+      [
+        { col, row: Math.floor((ch.y - CHARACTER_HELD_GRIP_PX) / TILE_SIZE) },
+        { col, row: Math.floor(ch.y / TILE_SIZE) },
+      ].some((t) => nearTiles(t, table.tiles));
+    if (overTable) return null;
+    const tile = this.nearestWalkable(ch.x, ch.y) ?? { col: ch.tileCol, row: ch.tileRow };
+    return this.meetingWith(id, tile, { x: ch.x, y: ch.y });
   }
 
   /** The meeting table: a table with no computer on it and at least

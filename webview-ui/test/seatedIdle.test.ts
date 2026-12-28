@@ -186,6 +186,23 @@ test('an agent put down on one working at a walled-in desk still meets it', () =
   assert.equal(os.drop()?.nextToId, 1);
 });
 
+test('while carried, the agent it would meet is the one the drop meets', () => {
+  const layout = layoutWithChair();
+  layout.furniture.push({ uid: 'b', type: 'TEST_CHAIR', col: 6, row: 4 });
+  const os = new OfficeState(layout);
+  os.addAgent(1, undefined, undefined, 'a', true);
+  os.addAgent(2, undefined, undefined, 'b', true);
+  os.characters.get(2)!.isActive = false;
+
+  assert.ok(os.pickUp(2, 0, 0));
+  os.moveHeld(9 * 16 + 8, 8 * 16 + 8 - 18); // far from agent 1
+  assert.equal(os.heldMeetTarget(), null);
+  os.moveHeld(1 * 16 + 8, 1 * 16 + 8 - 18); // on top of agent 1
+  assert.equal(os.heldMeetTarget(), 1);
+  assert.equal(os.drop()?.nextToId, 1);
+  assert.equal(os.heldMeetTarget(), null); // nothing carried any more
+});
+
 test('an agent seated on a sofa moves to a free computer seat when it starts work', () => {
   const pc: LoadedAssetData['catalog'][number] = {
     id: 'TEST_DESK',
