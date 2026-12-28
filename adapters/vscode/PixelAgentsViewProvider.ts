@@ -642,8 +642,12 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       if (relayed) return 'relayed';
     }
     await vscode.env.clipboard.writeText(text);
+    // Its tab goes by the conversation's title: agent.title may be a name given
+    // in the office, and the tab would then count as "another chat in view"
+    const tabTitle =
+      (agent.jsonlFile && claudeProvider.conversationTitle?.(agent.jsonlFile)) || agent.title;
     const file = agent.sessionId
-      ? await deliverToChatTab(agent.sessionId, agent.jsonlFile, text, agent.title)
+      ? await deliverToChatTab(agent.sessionId, agent.jsonlFile, text, tabTitle)
       : null;
     if (file && typeof file !== 'string') {
       // Claude Code would mention it into every chat in view: only on the clipboard
