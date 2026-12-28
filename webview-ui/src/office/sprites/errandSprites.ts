@@ -1,6 +1,8 @@
 import {
   BIRD_COLORS,
   ERRAND_COLORS as C,
+  GUESTBOOK_INK,
+  GUESTBOOK_MAX_SIGNATURES,
   NOTEBOOK_COVER,
   OUTBOX_MAX_LETTERS,
   SWEAT_COLOR,
@@ -300,5 +302,40 @@ export function copilotSprite(
   const out = base.map((row) => [...row]);
   for (const [x, y] of BOT_LIGHTS[view]) if (out[y]?.[x]) out[y][x] = color;
   cache.set(`${view}:${color}`, out);
+  return out;
+}
+
+/** The guest book's ruled lines: [row, first column, last column], left page then right. */
+const GUESTBOOK_LINES: Array<[number, number, number]> = [
+  [7, 3, 6],
+  [9, 3, 6],
+  [11, 3, 6],
+  [7, 10, 12],
+  [9, 10, 12],
+  [11, 10, 12],
+];
+const guestbooks = new WeakMap<SpriteData, Map<number, SpriteData>>();
+
+/** The guest book signed once for each machine's chat the office remembers. */
+export function guestbookSprite(base: SpriteData, guests: number): SpriteData {
+  const n = Math.max(0, Math.min(guests, GUESTBOOK_MAX_SIGNATURES, GUESTBOOK_LINES.length));
+  if (n === 0) return base;
+  let cache = guestbooks.get(base);
+  if (!cache) guestbooks.set(base, (cache = new Map()));
+  const hit = cache.get(n);
+  if (hit) return hit;
+  const out = base.map((row) => [...row]);
+  for (const [row, from, to] of GUESTBOOK_LINES.slice(0, n)) {
+    // A scrawl: up and down along the line (the line itself gives way where it goes up)
+    for (let x = from; x <= to; x++) {
+      if ((x - from) % 2 === 0) {
+        if (out[row]?.[x] !== undefined) out[row][x] = GUESTBOOK_INK;
+      } else if (out[row - 1]?.[x] !== undefined) {
+        out[row - 1][x] = GUESTBOOK_INK;
+        out[row][x] = out[row + 1]?.[x] ?? out[row][x];
+      }
+    }
+  }
+  cache.set(n, out);
   return out;
 }

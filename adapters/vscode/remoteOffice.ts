@@ -12,6 +12,7 @@ import { conclusionsDir, setConclusionAuthor } from './conclusionAuthors.js';
 import {
   CONCLUSIONS_REPLY_SUFFIX,
   REMOTE_CONCLUSION_FILE,
+  REMOTE_GUESTS_POLL_MS,
   REMOTE_LETTER_FOLDERS,
   REMOTE_MAX_LETTERS,
   REMOTE_OFFICE_AGENTS_PATH,
@@ -235,12 +236,15 @@ export class RemoteOffice {
       console.log(`[Pixel Agents] Remote office on http://${config.host}:${config.port}`);
       this.server = server;
       setTimeout(() => this.restoreSessions(), REMOTE_OFFICE_RESTORE_DELAY_MS);
+      this.guestTimer = setInterval(() => this.refresh(), REMOTE_GUESTS_POLL_MS);
     });
     this.listening = server;
     server.listen(config.port, config.host);
   }
 
   dispose(): void {
+    if (this.guestTimer) clearInterval(this.guestTimer);
+    this.guestTimer = null;
     this.listening?.close();
     this.listening?.closeAllConnections();
     this.listening = null;
@@ -391,6 +395,17 @@ export class RemoteOffice {
     if (list.length === 0) return [];
     delete box[sessionId];
     return writeMail(box) ? list : [];
+  }
+
+  private guestTimer: ReturnType<typeof setInterval> | null = null;
+  private shownGuests = -1;
+
+  /** Tell the office how many are registered (signatures in the guest book); `force` re-sends. */
+  refresh(force = false): void {
+    const count = Object.keys(this.config.sessions ?? {}).length;
+    if (count === this.shownGuests && !force) return;
+    this.shownGuests = count;
+    this.store.broadcast({ type: 'remoteGuests', count });
   }
 
   /** Where the office listens for other machines, if it does. */

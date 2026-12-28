@@ -116,6 +116,8 @@ export const REMOTE_LETTER_FOLDERS: readonly string[] = ['outbox', 'send'];
 export const REMOTE_MAX_LETTERS = 10;
 /** A remote session's last-seen time is saved at most this often (not on every event). */
 export const REMOTE_SEEN_AT_STEP_MS = 60 * 60 * 1000;
+/** How often the guest book's signature count is checked. */
+export const REMOTE_GUESTS_POLL_MS = 3000;
 /** A remote agent's conclusion: onto this office's meeting table. */
 export const REMOTE_CONCLUSION_FILE = /\/\.pixel-agents\/conclusions\/([^/]+\.md)$/;
 /** Who is in the office, for the remote machines' scripts (agents.md there). */

@@ -1283,6 +1283,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         }
       } else if (message.type === 'openCopilot') {
         this.copilotWatch?.open();
+      } else if (message.type === 'openGuestbook') {
+        void this.showRemoteSessions();
       } else if (message.type === 'openOutbox') {
         void this.outbox?.open();
       } else if (message.type === 'openCopilotReply') {
@@ -1745,6 +1747,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             this.whiteboard?.refresh(true);
             this.copilotWindow?.refresh(true);
             this.outbox?.refresh(true);
+            this.remoteOffice?.refresh(true);
             this.conclusions?.refresh(true);
             this.copilotWatch?.refresh();
             this.startLayoutWatcher();

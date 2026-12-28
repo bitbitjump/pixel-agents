@@ -955,6 +955,10 @@ export const ERRAND_COLORS = {
 } as const;
 /** Letters drawn in the outbox's letter tray at most. */
 export const OUTBOX_MAX_LETTERS = 3;
+/** Signatures drawn in the guest book at most (three lines a page). */
+export const GUESTBOOK_MAX_SIGNATURES = 6;
+/** The guest book's ink. */
+export const GUESTBOOK_INK = '#2a3a8c';
 /** Sticky notes drawn on the whiteboard at most (two rows of four). */
 export const WHITEBOARD_MAX_NOTES = 8;
 /** The tool an agent asks the user a question with (and its status line, for

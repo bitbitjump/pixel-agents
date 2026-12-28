@@ -1,0 +1,14 @@
+{
+  "id": "GUESTBOOK",
+  "name": "Guest Book",
+  "category": "misc",
+  "type": "asset",
+  "file": "GUESTBOOK.png",
+  "canPlaceOnWalls": false,
+  "canPlaceOnSurfaces": true,
+  "backgroundTiles": 0,
+  "width": 16,
+  "height": 16,
+  "footprintW": 1,
+  "footprintH": 1
+}

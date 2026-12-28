@@ -43,6 +43,7 @@ import { isNotAComputer, pairWorkstations, seatsAtDesks } from '../layout/workst
 import {
   closedNotebookSprite,
   copilotSprite,
+  guestbookSprite,
   notedNotebookSprite,
   outboxSprite,
   PHONE_OFF_HOOK_SPRITE,
@@ -1979,6 +1980,30 @@ export class OfficeState {
     });
   }
 
+  /** Other machines' chats the office remembers: one signature each in the guest book. */
+  private remoteGuests = 0;
+  setRemoteGuests(count: number): void {
+    if (count === this.remoteGuests) return;
+    this.remoteGuests = count;
+    this.rebuildFurnitureInstances();
+  }
+
+  /** The guest book under a world point, if any: a click there lists the other machines' chats. */
+  guestbookAt(worldX: number, worldY: number): string | null {
+    return this.furnitureAt(worldX, worldY, (t) => t === GUESTBOOK_TYPE);
+  }
+
+  /** The signatures in the guest book. */
+  private withGuestbook(instances: FurnitureInstance[]): FurnitureInstance[] {
+    if (this.remoteGuests === 0) return instances;
+    const entry = getCatalogEntry(GUESTBOOK_TYPE);
+    if (!entry) return instances;
+    const signed = guestbookSprite(entry.sprite, this.remoteGuests);
+    return instances.map((inst) =>
+      inst.sprite === entry.sprite ? { ...inst, sprite: signed } : inst,
+    );
+  }
+
   /** Notes waiting on the whiteboard: one sticky note each. */
   private whiteboardNotes = 0;
   setWhiteboardNotes(count: number): void {
@@ -2051,15 +2076,17 @@ export class OfficeState {
     this.shownPhone = this.phoneLook();
     const birds = windowLook(this.furnitureAnimTimer, this.copilotMail);
     this.shownWindow = birds.key;
-    this.furniture = this.withCopilot(
-      this.withOutbox(
-        this.withWindow(
-          this.withWhiteboard(
-            this.withPhone(
-              this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks)),
+    this.furniture = this.withGuestbook(
+      this.withCopilot(
+        this.withOutbox(
+          this.withWindow(
+            this.withWhiteboard(
+              this.withPhone(
+                this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks)),
+              ),
             ),
+            birds,
           ),
-          birds,
         ),
       ),
     );
@@ -2571,6 +2598,7 @@ function isBookshelf(type: string): boolean {
 const COFFEE_TYPE = 'COFFEE';
 /** The whiteboard agents pin notes on for the user's other agent. */
 const WHITEBOARD_TYPE = 'WHITEBOARD';
+const GUESTBOOK_TYPE = 'GUESTBOOK';
 /** The phone furniture agents wait at for you. */
 const PHONE_TYPE = 'PHONE';
 /** How far up its column the phone looks for a free tile to answer it from. */

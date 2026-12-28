@@ -14,7 +14,7 @@
 | 名牌顯示對話標題 | 在聊天室打 `/rename 名字`，3 秒內名牌第一行就會變 | `server/src/agentRuntime.ts`（`refreshAgentTitles`）、`webview-ui/src/office/agentTitles.ts`、`ToolOverlay.tsx`、新訊息 `agentTitle` |
 | 超過 5 天沒用的離開 | 載入一分鐘後、之後每小時：本機對話紀錄 5 天沒寫過（且不在一輪工作中）的小人，像按 × 一樣離開辦公室，Claude 聊天分頁（編輯器分頁、標題相同且只有一個）一起關掉；終端機的直接關終端機。別台的看最後一次事件時間（`remote-office.json` 的 `seenAt`，最多每小時寫一次），超過 5 天也離開。之後再有動靜會回來 | `PixelAgentsViewProvider.leaveStaleChats`、`claudeChatTab.closeClaudeChatTab`、`remoteOffice.leaveStale` |
 | 離開的不會自己回來 | 程序還在跑的聊天室（VS Code 會把聊天叫起來），被 × 或 5 天清理請走後，記在 `~/.pixel-agents/left-chats.json`（session → 離開時間，留 30 天）。面板重整收「這台正在跑的聊天室」時：對話紀錄 5 天沒寫、或離開後使用者沒再打過字的，都不收。原本 × 只擋 3 分鐘，一切換畫面就回來。反過來，× 之後 3 分鐘內使用者在那個聊天室打字，hook 一到就收回（看對話紀錄最新一則提問的時間是否晚於關掉的時間），不用等冷卻。開兩個 VS Code 視窗也一樣（每次都重讀檔案，不會互相蓋掉）。別台的小人按 × 會連登記一起刪（`remote-office.json`），重開不會回來；它之後有動靜會再登記 | `leftChats.ts`、`fileWatcher.adoptExternalSessionFromHook`、`lastReply.lastPromptAt` |
-| 遠端登記清單 | 命令選擇區「Pixel Agents: 遠端登記（別台的聊天室）」：列出這台記著的別台聊天室（標題、哪台、在不在辦公室、上次動靜多久前、還剩多久會因 5 天沒動自己離開），選一個可以移出辦公室並刪掉登記 | `PixelAgentsViewProvider.showRemoteSessions`、`remoteOffice.registrations/forget` |
+| 訪客登記簿（遠端登記） | Misc 的 GUESTBOOK「Guest Book」放桌上：這台記著的別台聊天室，一個一行藍色簽名（左頁三行、右頁三行，最多畫 6 行）。點它（或命令選擇區「Pixel Agents: 遠端登記（別台的聊天室）」）列出每一個：標題、哪台、在不在辦公室、上次動靜多久前、還剩多久會因 5 天沒動自己離開；選一個可以移出辦公室並刪掉登記 | `PixelAgentsViewProvider.showRemoteSessions`、`remoteOffice.registrations/forget/refresh`、`errandSprites.guestbookSprite`、新訊息 `remoteGuests`、`openGuestbook` |
 | 頭像旁的名字 | 桌面右邊那排頭像，每張左邊列出名字（太長截斷，滑鼠點得穿過去到辦公室）；改名或 `/rename` 會跟著變。手機底下那排不顯示 | `AgentCardList.tsx`（`CardNameLabel`）、`AgentCardBar.tsx`、`agentTitles.subscribeAgentTitles` |
 | 點小人切到聊天室 | 點 Claude 聊天面板開的小人，會在側邊欄（或它已開的分頁）切到那個對話 | `adapters/vscode/claudeChatTab.ts` |
 | 右鍵拖曳移動畫面 | 按住右鍵拖；右鍵點一下沒拖，仍是「叫選中的小人走過去」 | `OfficeCanvas.tsx` |

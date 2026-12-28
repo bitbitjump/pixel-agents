@@ -12,6 +12,8 @@ import {
   COFFEE_MIN_SEC,
   COPILOT_LIGHT_COLORS,
   ERRAND_COLORS,
+  GUESTBOOK_INK,
+  GUESTBOOK_MAX_SIGNATURES,
   SAYING_SEC,
   SEND_MESSAGE_SAID,
 } from '../src/constants.js';
@@ -21,6 +23,7 @@ import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
 import {
   copilotSprite,
+  guestbookSprite,
   PHONE_OFF_HOOK_SPRITE,
   PHONE_SPRITE,
 } from '../src/office/sprites/errandSprites.js';
@@ -557,4 +560,22 @@ test("the Copilot bot's light: antenna and eyes in the state's colour, off = as 
   assert.equal(red[3][3], GRAY);
   assert.equal(copilotSprite(base, RED, 'back')[5][6], GRAY); // no eyes from behind
   assert.equal(copilotSprite(base, RED, 'front'), red); // cached
+});
+
+test('the guest book: one signature per remembered remote chat, left page first, at most six', () => {
+  const page = ERRAND_COLORS.note;
+  const base = Array.from({ length: 16 }, () => Array.from({ length: 16 }, () => page));
+  assert.equal(guestbookSprite(base, 0), base);
+  const inked = (sprite: string[][]) => sprite.flat().filter((c) => c === GUESTBOOK_INK).length;
+  const one = guestbookSprite(base, 1);
+  assert.ok(inked(one) > 0);
+  assert.ok(one[7].slice(3, 7).includes(GUESTBOOK_INK)); // the left page's first line
+  assert.ok(!one[7].slice(10, 13).includes(GUESTBOOK_INK));
+  const four = guestbookSprite(base, 4);
+  assert.ok(four[7].slice(10, 13).includes(GUESTBOOK_INK)); // the right page's first line
+  assert.equal(
+    inked(guestbookSprite(base, 99)),
+    inked(guestbookSprite(base, GUESTBOOK_MAX_SIGNATURES)),
+  );
+  assert.equal(guestbookSprite(base, 1), one); // cached
 });

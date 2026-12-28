@@ -92,6 +92,7 @@ components:
         - $ref: '#/components/schemas/WhiteboardNotes'
         - $ref: '#/components/schemas/CopilotMail'
         - $ref: '#/components/schemas/OutboxCalls'
+        - $ref: '#/components/schemas/RemoteGuests'
         - $ref: '#/components/schemas/CopilotState'
         - $ref: '#/components/schemas/Conclusions'
         - $ref: '#/components/schemas/MeetingEnded'
@@ -163,6 +164,7 @@ components:
         - $ref: '#/components/schemas/OpenNotebook'
         - $ref: '#/components/schemas/OpenCopilotReply'
         - $ref: '#/components/schemas/OpenOutbox'
+        - $ref: '#/components/schemas/OpenGuestbook'
         - $ref: '#/components/schemas/OpenCopilot'
         - $ref: '#/components/schemas/StartMeeting'
         - $ref: '#/components/schemas/CloseAgent'
@@ -441,6 +443,17 @@ components:
       properties:
         type:
           const: outboxCalls
+        count:
+          type: integer
+
+    RemoteGuests:
+      description: How many of the other machines' chats the office remembers (one signature each in the guest book; VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, count]
+      properties:
+        type:
+          const: remoteGuests
         count:
           type: integer
 
@@ -1549,6 +1562,15 @@ components:
       properties:
         type:
           const: openOutbox
+
+    OpenGuestbook:
+      description: The guest book was clicked; list the other machines' chats the office remembers (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openGuestbook
 
     OpenCopilotReply:
       description: A window was clicked; show Copilot's latest reply (VS Code only).

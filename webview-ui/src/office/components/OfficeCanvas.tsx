@@ -829,6 +829,12 @@ export function OfficeCanvas({
         return;
       }
 
+      // The guest book: the other machines' chats the office remembers
+      if (officeState.guestbookAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openGuestbook' });
+        return;
+      }
+
       // A letter tray: the calls agents left in the outbox
       if (officeState.outboxAt(pos.worldX, pos.worldY) !== null) {
         transport.send({ type: 'openOutbox' });

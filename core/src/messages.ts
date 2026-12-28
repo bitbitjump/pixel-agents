@@ -21,6 +21,7 @@ export type ServerMessage =
   | WhiteboardNotes
   | CopilotMail
   | OutboxCalls
+  | RemoteGuests
   | CopilotState
   | Conclusions
   | MeetingEnded
@@ -80,6 +81,7 @@ export type ClientMessage =
   | OpenNotebook
   | OpenCopilotReply
   | OpenOutbox
+  | OpenGuestbook
   | OpenCopilot
   | StartMeeting
   | CloseAgent
@@ -207,14 +209,19 @@ export interface OutboxCalls {
   count: number;
 }
 
+export interface RemoteGuests {
+  type: 'remoteGuests';
+  count: number;
+}
+
 export interface CopilotState {
   type: 'copilotState';
-  state: AnonymousSchema_58;
+  state: AnonymousSchema_60;
   secret?: boolean;
   said?: string;
 }
 
-export type AnonymousSchema_58 = 'idle' | 'working' | 'waiting' | 'stopped';
+export type AnonymousSchema_60 = 'idle' | 'working' | 'waiting' | 'stopped';
 
 export interface Conclusions {
   type: 'conclusions';
@@ -684,6 +691,10 @@ export interface OpenCopilotReply {
 
 export interface OpenOutbox {
   type: 'openOutbox';
+}
+
+export interface OpenGuestbook {
+  type: 'openGuestbook';
 }
 
 export interface OpenCopilot {

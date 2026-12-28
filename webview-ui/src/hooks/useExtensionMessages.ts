@@ -436,6 +436,8 @@ export function useExtensionMessages(
           msg.secret === true,
           (msg.said as string | undefined) ?? '',
         );
+      } else if (msg.type === 'remoteGuests') {
+        os.setRemoteGuests(msg.count as number);
       } else if (msg.type === 'outboxCalls') {
         os.setOutboxLetters(msg.count as number);
       } else if (msg.type === 'agentsTalk') {
