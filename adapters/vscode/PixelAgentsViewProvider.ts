@@ -2021,8 +2021,13 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (list.length > 0) items.push({ label: '已登記', kind: vscode.QuickPickItemKind.Separator });
     for (const r of list)
       items.push({
-        label: r.title ?? `（沒有標題）${r.sessionId.slice(0, 8)}`,
-        description: r.host,
+        // The name the user gave it in the office (on its name tag) first
+        label:
+          this.agentNotes.get(r.sessionId).name ??
+          r.title ??
+          `（沒有標題）${r.sessionId.slice(0, 8)}`,
+        description:
+          this.agentNotes.get(r.sessionId).name && r.title ? `${r.host} · 原名 ${r.title}` : r.host,
         detail: [
           r.inOffice ? '在辦公室' : '不在辦公室',
           `上次動靜 ${timeAgo(now - r.seenAt)}前`,

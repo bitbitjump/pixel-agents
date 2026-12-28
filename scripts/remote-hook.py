@@ -325,8 +325,15 @@ def watch():
                 # Tells the office which sessions still run here (it drops the ones that ended)
                 # and which named ones don't take part yet (its guest book offers them)
                 host = conf.get("name") or socket.gethostname()
-                waiting = [[sid, (s.get("name") or "")[:80]] for sid, s in live.items()
-                           if not allowed(sid) and s.get("kind") in (None, "interactive")][:20]
+                waiting = []
+                for sid, s in live.items():
+                    if allowed(sid) or s.get("kind") not in (None, "interactive"):
+                        continue
+                    more = waiting + [[sid, (s.get("name") or "")[:80]]]
+                    # On the request line, which the office caps: a long list loses its tail
+                    if len(more) > 20 or len(urllib.parse.quote(json.dumps(more, ensure_ascii=False))) > 4000:
+                        break
+                    waiting = more
                 answer = get(conf, "/agents?host=%s&alive=%s&waiting=%s" % (
                     urllib.parse.quote(host), urllib.parse.quote(",".join(live_ids())),
                     urllib.parse.quote(json.dumps(waiting, ensure_ascii=False))))
