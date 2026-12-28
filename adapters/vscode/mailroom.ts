@@ -57,11 +57,19 @@ export class Mailroom {
   }
 
   /** Everyone in the office: their name (what "給：" takes), machine and state. */
-  agents(): Array<{ name: string; host?: string; status: string; note?: string }> {
+  agents(): Array<{
+    name: string;
+    shownAs?: string;
+    host?: string;
+    status: string;
+    note?: string;
+  }> {
     return [...this.store.entries()]
       .filter(([id]) => id > 0)
       .map(([id, a]) => ({
         name: this.session(id),
+        // The name the user sees on the character, when it isn't the one messages go by
+        shownAs: a.title && a.title !== this.session(id) ? a.title : undefined,
         host: a.remoteHost,
         status:
           !a.remoteHost && !a.terminalRef && a.sessionId && !sessionRunning(a.sessionId)
@@ -174,7 +182,9 @@ export class Mailroom {
       '跟 ListAgents 列不到的（在別台電腦，或這台「未開啟」的）傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。',
       '',
       ...this.agents().map(
-        (a) => `- ${a.name}（${a.host ?? '這台'}，${a.status}）${a.note ? `：${a.note}` : ''}`,
+        (a) =>
+          `- ${a.name}${a.shownAs ? `（辦公室裡叫「${a.shownAs}」，兩個名字都可以）` : ''}` +
+          `（${a.host ?? '這台'}，${a.status}）${a.note ? `：${a.note}` : ''}`,
       ),
     ];
     const text = `${lines.join('\n')}\n`;

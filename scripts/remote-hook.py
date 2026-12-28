@@ -305,7 +305,9 @@ def watch():
                     urllib.parse.quote(host), urllib.parse.quote(",".join(live_ids())))).get("agents", [])
                 lines = ["# 辦公室裡的聊天室", "", "傳話：寫 ~/.pixel-agents/send/<主題>.md，第一行「給：名字」，辦公室會自己送到。", ""]
                 for a in agents:
-                    lines.append("- %s（%s，%s）" % (a.get("name"), a.get("host") or "辦公室那台", a.get("status")))
+                    shown = "（辦公室裡叫「%s」，兩個名字都可以）" % a["shownAs"] if a.get("shownAs") else ""
+                    note = "：%s" % a["note"] if a.get("note") else ""
+                    lines.append("- %s%s（%s，%s）%s" % (a.get("name"), shown, a.get("host") or "辦公室那台", a.get("status"), note))
                 with open(os.path.join(D, "agents.md"), "w", encoding="utf-8") as f:
                     f.write("\n".join(lines) + "\n")
             except Exception:

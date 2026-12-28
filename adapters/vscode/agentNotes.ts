@@ -20,6 +20,8 @@ function file(): string {
  */
 export class AgentNotes {
   private notes: Record<string, AgentNote> = {};
+  /** The file's mtime when last read: written elsewhere (another window, by hand), it is read again. */
+  private readAt = -1;
 
   constructor() {
     this.reload();
@@ -28,16 +30,23 @@ export class AgentNotes {
   /** The file as it is now: another window may have written it since. */
   private reload(): void {
     try {
+      const mtime = fs.statSync(file()).mtimeMs;
       const read: unknown = JSON.parse(fs.readFileSync(file(), 'utf8'));
       if (read && typeof read === 'object' && !Array.isArray(read)) {
         this.notes = read as Record<string, AgentNote>;
       }
+      this.readAt = mtime; // only once read whole: one caught mid-write is tried again
     } catch {
       // none yet (or mid-write: keep what we have)
     }
   }
 
   get(sessionId: string): AgentNote {
+    try {
+      if (fs.statSync(file()).mtimeMs !== this.readAt) this.reload();
+    } catch {
+      // none yet
+    }
     return this.notes[sessionId] ?? {};
   }
 
