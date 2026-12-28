@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 
 import { FileStateAdapter } from '../../server/src/fileStateAdapter.js';
-import { CONFIG_KEY_AUTO_SHOW_PANEL, VIEW_ID } from './constants.js';
+import { COMMAND_REMOTE_SESSIONS, CONFIG_KEY_AUTO_SHOW_PANEL, VIEW_ID } from './constants.js';
 import { migrateVsCodeState } from './migrateVsCodeState.js';
 import { PixelAgentsViewProvider } from './PixelAgentsViewProvider.js';
 
@@ -35,6 +35,10 @@ export function load(context: vscode.ExtensionContext, view?: vscode.WebviewView
     // opted in via the pixel-agents.autoShowPanel setting.
     void vscode.commands.executeCommand(`${VIEW_ID}.focus`);
   }
+  // Here, not in the loader: a new build brings its own (the old copy's goes with it)
+  context.subscriptions.push(
+    vscode.commands.registerCommand(COMMAND_REMOTE_SESSIONS, () => provider.showRemoteSessions()),
+  );
   return {
     resolveWebviewView: (v) => provider.resolveWebviewView(v),
     exportDefaultLayout: () => provider.exportDefaultLayout(),

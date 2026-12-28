@@ -1308,12 +1308,15 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         if (agent) {
           if (agent.terminalRef) {
             agent.terminalRef.dispose();
+          } else if (agent.remoteHost && agent.sessionId) {
+            // Its registration goes too, or the next start brings it back
+            this.remoteOffice?.forget(agent.sessionId);
           } else {
             // External agent -- remove from tracking and dismiss the file
             // so the external scanner doesn't re-adopt it
             this.runtime.dismissalTracker.dismiss(agent.jsonlFile);
             // Its process runs on: a panel reload would adopt it again
-            if (agent.sessionId && !agent.remoteHost) this.leftChats.record(agent.sessionId);
+            if (agent.sessionId) this.leftChats.record(agent.sessionId);
             this.runtime.removeAgent(message.id);
           }
         }
@@ -1986,6 +1989,47 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
    *  Claude Code chat tab is closed (the conversation stays: it can be resumed).
    *  Ones in the middle of a turn stay. Agents on other machines leave after as
    *  long without an event (their tabs are out of reach). */
+  /** The other machines' chats the office remembers: see them, send one out. */
+  async showRemoteSessions(): Promise<void> {
+    const office = this.remoteOffice;
+    const address = office?.address;
+    if (!office || !address) {
+      void vscode.window.showInformationMessage(
+        '遠端辦公室沒有開（設定在 ~/.pixel-agents/remote-office.json）。',
+      );
+      return;
+    }
+    const list = office.registrations();
+    if (list.length === 0) {
+      void vscode.window.showInformationMessage(
+        `遠端辦公室在 ${address}，還沒有別台的聊天室登記。`,
+      );
+      return;
+    }
+    const now = Date.now();
+    const days = Math.round(AGENT_STALE_AFTER_MS / 86_400_000);
+    const pick = await vscode.window.showQuickPick(
+      list.map((r) => ({
+        label: r.title ?? `（沒有標題）${r.sessionId.slice(0, 8)}`,
+        description: r.host,
+        detail: [
+          r.inOffice ? '在辦公室' : '不在辦公室',
+          `上次動靜 ${timeAgo(now - r.seenAt)}前`,
+          `${days} 天沒動會自己離開，還剩 ${timeAgo(Math.max(0, r.seenAt + AGENT_STALE_AFTER_MS - now))}`,
+        ].join(' · '),
+        registration: r,
+      })),
+      { title: `遠端登記（${address}）`, placeHolder: '選一個可以把它移出辦公室' },
+    );
+    if (!pick) return;
+    const out = await vscode.window.showWarningMessage(
+      `把「${pick.label}」（${pick.description}）移出辦公室並刪掉登記？它之後有動靜會自己再登記回來。`,
+      { modal: true },
+      '移出',
+    );
+    if (out === '移出') office.forget(pick.registration.sessionId);
+  }
+
   private leaveStaleChats(): void {
     const now = Date.now();
     for (const agent of [...this.store.values()]) {
@@ -2069,4 +2113,12 @@ function untouchedFor(transcript: string, ms: number): boolean {
   } catch {
     return true;
   }
+}
+
+/** A span as people say it: "3 小時", "2 天". */
+function timeAgo(ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  if (hours < 1) return '不到 1 小時';
+  if (hours < 48) return `${hours} 小時`;
+  return `${Math.floor(hours / 24)} 天`;
 }

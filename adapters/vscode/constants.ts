@@ -42,6 +42,7 @@ export const CONFIG_KEY_AUTO_SPAWN_AGENT = 'pixel-agents.autoSpawnAgent';
 export const VIEW_ID = 'pixel-agents.panelView';
 export const COMMAND_SHOW_PANEL = 'pixel-agents.showPanel';
 export const COMMAND_EXPORT_DEFAULT_LAYOUT = 'pixel-agents.exportDefaultLayout';
+export const COMMAND_REMOTE_SESSIONS = 'pixel-agents.remoteSessions';
 /** A new build seen on disk is loaded this long after its last change (the install is done). */
 export const SELF_UPDATE_SETTLE_MS = 3000;
 

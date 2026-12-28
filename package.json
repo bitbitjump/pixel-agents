@@ -54,6 +54,10 @@
       {
         "command": "pixel-agents.exportDefaultLayout",
         "title": "Pixel Agents: Export Layout as Default"
+      },
+      {
+        "command": "pixel-agents.remoteSessions",
+        "title": "Pixel Agents: 遠端登記（別台的聊天室）"
       }
     ],
     "viewsContainers": {

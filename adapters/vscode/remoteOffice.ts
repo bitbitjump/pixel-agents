@@ -393,6 +393,46 @@ export class RemoteOffice {
     return writeMail(box) ? list : [];
   }
 
+  /** Where the office listens for other machines, if it does. */
+  get address(): string | undefined {
+    return this.server ? `${this.config.host}:${this.config.port}` : undefined;
+  }
+
+  /** The remembered remote sessions, most recently heard from first. */
+  registrations(): {
+    sessionId: string;
+    host: string;
+    title?: string;
+    seenAt: number;
+    inOffice: boolean;
+  }[] {
+    const now = Date.now();
+    return Object.entries(this.config.sessions ?? {})
+      .map(([sessionId, s]) => ({
+        sessionId,
+        host: s.host,
+        title: s.title,
+        seenAt: s.seenAt ?? now,
+        inOffice: this.agentFor(sessionId) !== undefined,
+      }))
+      .sort((a, b) => b.seenAt - a.seenAt);
+  }
+
+  /** Out of the office and forgotten (its waiting mail too): its next event registers it again. */
+  forget(sessionId: string): void {
+    const sessions = this.config.sessions;
+    const id = this.agentFor(sessionId);
+    if (id !== undefined) this.runtime.removeAgent(id);
+    if (!sessions?.[sessionId]) return;
+    delete sessions[sessionId];
+    writeConfig(this.config);
+    const box = readMail();
+    if (box[sessionId]) {
+      delete box[sessionId];
+      writeMail(box);
+    }
+  }
+
   /** Sessions with no event for `maxAgeMs` leave the office (a new event brings them back). */
   leaveStale(maxAgeMs: number): void {
     const sessions = this.config?.sessions;
