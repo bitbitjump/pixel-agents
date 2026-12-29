@@ -30,12 +30,21 @@ function newestNaming(store: AgentStateStore, needle: string): number | undefine
     try {
       const mtime = fs.statSync(agent.jsonlFile).mtimeMs;
       if (best && mtime <= best.mtime) continue;
-      if (tailOf(agent.jsonlFile).includes(needle)) best = { id, mtime };
+      if (unquoted(tailOf(agent.jsonlFile)).includes(needle)) best = { id, mtime };
     } catch {
       /* no transcript */
     }
   }
   return best?.id;
+}
+
+/**
+ * A transcript with the shell's quoting taken out: a command names a file as
+ * ~/.pixel-agents/whiteboard/"My note.md" or My\ note.md, and the transcript
+ * escapes those quotes again (\"). Office file paths hold none of these.
+ */
+export function unquoted(text: string): string {
+  return text.replace(/["'\\]/g, '');
 }
 
 function tailOf(file: string): string {
