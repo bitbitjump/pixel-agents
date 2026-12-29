@@ -62,27 +62,7 @@ export function lastReply(file: string): string {
   }
 }
 
-/** When the user last typed a prompt into this transcript (ms), read from its end. */
-export function lastPromptAt(file: string): number | undefined {
-  let fd: number;
-  try {
-    fd = fs.openSync(file, 'r');
-  } catch {
-    return undefined;
-  }
-  try {
-    const size = fs.fstatSync(fd).size;
-    const start = Math.max(0, size - LAST_REPLY_TAIL_BYTES);
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    return lastPromptAtFromLines(buf.toString('utf8').split('\n'));
-  } catch {
-    return undefined;
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
+/** When the user last typed a prompt (ms), from a transcript's JSONL lines. */
 export function lastPromptAtFromLines(lines: string[]): number | undefined {
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i].trim();
@@ -98,4 +78,56 @@ export function lastPromptAtFromLines(lines: string[]): number | undefined {
     if (Number.isFinite(at)) return at;
   }
   return undefined;
+}
+
+/** How far back promptedSince reads at most (a chat left long ago, then very busy). */
+const PROMPTED_SINCE_MAX_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Whether the user typed a prompt into this transcript after `since` (ms).
+ * Read backwards a piece at a time until a record from before `since`, so a
+ * prompt followed by megabytes of output is still found.
+ */
+export function promptedSince(file: string, since: number): boolean {
+  let fd: number;
+  try {
+    fd = fs.openSync(file, 'r');
+  } catch {
+    return false;
+  }
+  try {
+    let end = fs.fstatSync(fd).size;
+    const stopAt = Math.max(0, end - PROMPTED_SINCE_MAX_BYTES);
+    let carry = Buffer.alloc(0); // the start of a line cut by the previous piece
+    while (end > stopAt) {
+      const start = Math.max(stopAt, end - LAST_REPLY_TAIL_BYTES);
+      const piece = Buffer.alloc(end - start);
+      fs.readSync(fd, piece, 0, piece.length, start);
+      end = start;
+      let buf = Buffer.concat([piece, carry]);
+      if (end > stopAt) {
+        const cut = buf.indexOf(0x0a); // bytes before it belong to a line read next time
+        carry = cut < 0 ? buf : buf.subarray(0, cut);
+        buf = cut < 0 ? Buffer.alloc(0) : buf.subarray(cut + 1);
+      }
+      const lines = buf.toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
+        let rec: TranscriptRecord;
+        try {
+          rec = JSON.parse(lines[i]) as TranscriptRecord;
+        } catch {
+          continue;
+        }
+        const at = Date.parse(rec.timestamp ?? '');
+        if (!Number.isFinite(at)) continue;
+        if (at <= since) return false;
+        if (isUserPrompt(rec)) return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    fs.closeSync(fd);
+  }
 }

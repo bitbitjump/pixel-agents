@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { lastPromptAt } from '../../server/src/lastReply.js';
+import { promptedSince } from '../../server/src/lastReply.js';
 import { LEFT_CHATS_FILE, LEFT_CHATS_KEPT_MS, PIXEL_AGENTS_DIR } from './constants.js';
 
 /**
@@ -45,8 +45,7 @@ export class LeftChats {
   staysOut(sessionId: string, transcript: string): boolean {
     const at = this.read()[sessionId];
     if (at === undefined) return false;
-    const prompted = lastPromptAt(transcript);
-    return prompted === undefined || prompted <= at;
+    return !promptedSince(transcript, at);
   }
 }
 

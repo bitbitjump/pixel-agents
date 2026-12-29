@@ -1,6 +1,9 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 
-import { lastPromptAtFromLines, lastReplyFromLines } from '../src/lastReply.js';
+import { lastPromptAtFromLines, lastReplyFromLines, promptedSince } from '../src/lastReply.js';
 
 const user = (content: unknown) => JSON.stringify({ type: 'user', message: { content } });
 const said = (...texts: string[]) =>
@@ -68,5 +71,40 @@ describe('lastPromptAtFromLines', () => {
     expect(lastPromptAtFromLines([rec({ type: 'assistant', message: { content: [] } })])).toBe(
       undefined,
     );
+  });
+});
+
+describe('promptedSince', () => {
+  const rec = (type: string, ts: string, content: unknown) =>
+    JSON.stringify({ type, timestamp: ts, message: { content } });
+  function transcript(lines: string[]): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prompted-'));
+    const file = path.join(dir, 't.jsonl');
+    fs.writeFileSync(file, lines.join('\n') + '\n');
+    return file;
+  }
+  const left = Date.parse('2026-12-02T00:00:00Z');
+
+  it('finds a prompt typed after leaving even under megabytes of output', () => {
+    const big = rec('assistant', '2026-12-02T00:02:00Z', [
+      { type: 'text', text: '長'.repeat(400_000) },
+    ]);
+    const file = transcript([
+      rec('user', '2026-12-01T00:00:00Z', 'before'),
+      rec('user', '2026-12-02T00:01:00Z', 'back again'),
+      ...Array.from({ length: 6 }, () => big),
+    ]);
+    expect(fs.statSync(file).size).toBeGreaterThan(5 * 1024 * 1024);
+    expect(promptedSince(file, left)).toBe(true);
+  });
+
+  it('is false when the last prompt came before leaving, or there is no file', () => {
+    const file = transcript([
+      rec('user', '2026-12-01T00:00:00Z', 'before'),
+      rec('user', '2026-12-02T00:01:00Z', [{ type: 'tool_result', content: 'x' }]),
+      rec('assistant', '2026-12-02T00:02:00Z', [{ type: 'text', text: 'work' }]),
+    ]);
+    expect(promptedSince(file, left)).toBe(false);
+    expect(promptedSince(file + '.missing', left)).toBe(false);
   });
 });
