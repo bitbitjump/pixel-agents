@@ -1987,11 +1987,6 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private idleCheck: ReturnType<typeof setInterval> | null = null;
   private staleCheck: ReturnType<typeof setTimeout> | null = null;
 
-  /** Chats on this machine untouched for AGENT_STALE_AFTER_MS (their transcript
-   *  unwritten) leave the office, as if closed with the card's ×, and their
-   *  Claude Code chat tab is closed (the conversation stays: it can be resumed).
-   *  Ones in the middle of a turn stay. Agents on other machines leave after as
-   *  long without an event (their tabs are out of reach). */
   /** The guest book: the other machines' chats the office remembers (see them, send one
    *  out) and the ones running there that could sign in. */
   async showRemoteSessions(): Promise<void> {
@@ -2069,6 +2064,11 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     if (out === '移出') office.forget(r.sessionId);
   }
 
+  /** Chats on this machine untouched for AGENT_STALE_AFTER_MS (their transcript
+   *  unwritten) leave the office, as if closed with the card's ×, and their
+   *  Claude Code chat tab is closed (the conversation stays: it can be resumed).
+   *  Ones in the middle of a turn stay. Agents on other machines leave after as
+   *  long without an event (their tabs are out of reach). */
   private leaveStaleChats(): void {
     const now = Date.now();
     for (const agent of [...this.store.values()]) {

@@ -149,6 +149,17 @@ export class RemoteOffice {
   agentList: (() => unknown[]) | null = null;
   private config: RemoteOfficeConfig = {};
 
+  /**
+   * The registrations, read fresh from disk: another VS Code window keeps its
+   * own RemoteOffice, and writing back a copy read hours ago dropped every chat
+   * the listening window had signed in since.
+   */
+  private get sessions(): Record<string, RemoteSession> {
+    const disk = readConfig();
+    if (disk) this.config.sessions = disk.sessions ?? {};
+    return (this.config.sessions ??= {});
+  }
+
   constructor(
     private readonly runtime: AgentRuntime,
     private readonly store: AgentStateStore,
@@ -186,7 +197,7 @@ export class RemoteOffice {
         // ...and which of them aren't allowed to join yet: the guest book offers them
         const waiting = host ? this.noteWaiting(host, url.searchParams.get('waiting')) : [];
         // Those the user signed in here: the machine adds them to its own list
-        const register = waiting.filter((sid) => this.config.sessions?.[sid]?.host === host);
+        const register = waiting.filter((sid) => this.sessions[sid]?.host === host);
         res
           .writeHead(200, { 'Content-Type': 'application/json' })
           .end(JSON.stringify({ agents: this.agentList?.() ?? [], register }));
@@ -279,7 +290,8 @@ export class RemoteOffice {
       this.takeLetter(sessionId, event);
     }
 
-    const known = this.config.sessions![sessionId];
+    const sessions = this.sessions;
+    const known = sessions[sessionId];
     const now = Date.now();
     if (
       !known ||
@@ -287,7 +299,7 @@ export class RemoteOffice {
       (title && known.title !== title) ||
       now - (known.seenAt ?? 0) >= REMOTE_SEEN_AT_STEP_MS
     ) {
-      this.config.sessions![sessionId] = { host, title: title || known?.title, seenAt: now };
+      sessions[sessionId] = { host, title: title || known?.title, seenAt: now };
       writeConfig(this.config);
     }
     this.label(sessionId, host, title || known?.title);
@@ -384,7 +396,7 @@ export class RemoteOffice {
 
   /** Whether a session is one of the remote office's. */
   isRemote(sessionId: string | undefined): boolean {
-    return !!sessionId && !!this.server && !!this.config.sessions?.[sessionId];
+    return !!sessionId && !!this.server && !!this.sessions[sessionId];
   }
 
   /** Leave a message for a remote session; its script picks it up. */
@@ -397,7 +409,7 @@ export class RemoteOffice {
 
   /** The messages waiting for a session, handed over once (then gone). */
   private takeMail(sessionId: string): string[] {
-    if (!this.config.sessions?.[sessionId]) return [];
+    if (!this.sessions[sessionId]) return [];
     const box = readMail();
     const list = box[sessionId] ?? [];
     if (list.length === 0) return [];
@@ -410,7 +422,7 @@ export class RemoteOffice {
 
   /** Tell the office how many are registered (signatures in the guest book); `force` re-sends. */
   refresh(force = false): void {
-    const count = Object.keys(this.config.sessions ?? {}).length;
+    const count = Object.keys(this.sessions).length;
     if (count === this.shownGuests && !force) return;
     this.shownGuests = count;
     this.store.broadcast({ type: 'remoteGuests', count });
@@ -451,9 +463,10 @@ export class RemoteOffice {
   candidates(): Array<{ sessionId: string; host: string; name: string }> {
     const now = Date.now();
     const out: Array<{ sessionId: string; host: string; name: string }> = [];
+    const sessions = this.sessions;
     for (const [host, w] of this.waiting) {
       if (now - w.at > REMOTE_WAITING_FRESH_MS) continue;
-      for (const c of w.chats) if (!this.config.sessions?.[c.sessionId]) out.push({ ...c, host });
+      for (const c of w.chats) if (!sessions[c.sessionId]) out.push({ ...c, host });
     }
     return out;
   }
@@ -461,8 +474,7 @@ export class RemoteOffice {
   /** Sign a chat in: in the office now; its machine allows it on its watcher's next call. */
   register(sessionId: string, host: string, name: string): void {
     if (!this.server) return;
-    this.config.sessions ??= {};
-    this.config.sessions[sessionId] = { host, title: name || undefined, seenAt: Date.now() };
+    this.sessions[sessionId] = { host, title: name || undefined, seenAt: Date.now() };
     writeConfig(this.config);
     this.ensureAgent(sessionId, host);
     this.label(sessionId, host, name || undefined);
@@ -483,7 +495,7 @@ export class RemoteOffice {
     inOffice: boolean;
   }[] {
     const now = Date.now();
-    return Object.entries(this.config.sessions ?? {})
+    return Object.entries(this.sessions)
       .map(([sessionId, s]) => ({
         sessionId,
         host: s.host,
@@ -496,7 +508,7 @@ export class RemoteOffice {
 
   /** Out of the office and forgotten (its waiting mail too): its next event registers it again. */
   forget(sessionId: string): void {
-    const sessions = this.config.sessions;
+    const sessions = this.sessions;
     const id = this.agentFor(sessionId);
     if (id !== undefined) this.runtime.removeAgent(id);
     if (!sessions?.[sessionId]) return;
@@ -511,8 +523,8 @@ export class RemoteOffice {
 
   /** Sessions with no event for `maxAgeMs` leave the office (a new event brings them back). */
   leaveStale(maxAgeMs: number): void {
-    const sessions = this.config?.sessions;
-    if (!sessions) return;
+    if (!this.server) return; // the window that listens keeps the list
+    const sessions = this.sessions;
     const now = Date.now();
     const stale = Object.keys(sessions).filter(
       (sid) => now - (sessions[sid].seenAt ?? now) >= maxAgeMs,
@@ -534,7 +546,7 @@ export class RemoteOffice {
 
   /** Sessions of a machine that no longer run there leave the office. */
   private prune(host: string, alive: ReadonlySet<string>): void {
-    const sessions = this.config.sessions ?? {};
+    const sessions = this.sessions;
     const gone = Object.keys(sessions).filter(
       (sid) => sessions[sid].host === host && !alive.has(sid),
     );
@@ -569,7 +581,7 @@ export class RemoteOffice {
 
   /** Bring back the remembered remote sessions (idle) after a reload. */
   private restoreSessions(): void {
-    for (const [sessionId, s] of Object.entries(this.config.sessions ?? {})) {
+    for (const [sessionId, s] of Object.entries(this.sessions)) {
       this.ensureAgent(sessionId, s.host);
       this.label(sessionId, s.host, s.title);
     }
@@ -577,7 +589,7 @@ export class RemoteOffice {
 
   /** A remembered remote session's name (its title, as the office lists it), for one not in the office. */
   nameOf(sessionId: string): string | undefined {
-    return this.config.sessions?.[sessionId]?.title;
+    return this.sessions[sessionId]?.title;
   }
 
   private agentFor(sessionId: string): number | undefined {

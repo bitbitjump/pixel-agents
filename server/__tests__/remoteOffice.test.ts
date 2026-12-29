@@ -147,9 +147,8 @@ describe('RemoteOffice', () => {
     // The event just now refreshed OLD too: age it again
     const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
     expect(cfg.sessions[OLD].seenAt).toBeGreaterThan(Date.now() - DAY);
-    (
-      office as unknown as { config: { sessions: Record<string, { seenAt: number }> } }
-    ).config.sessions[OLD].seenAt = Date.now() - 6 * DAY;
+    cfg.sessions[OLD].seenAt = Date.now() - 6 * DAY;
+    fs.writeFileSync(path.join(dir, 'remote-office.json'), JSON.stringify(cfg));
 
     office.leaveStale(5 * DAY);
     expect(has(OLD)).toBe(false);
@@ -157,6 +156,49 @@ describe('RemoteOffice', () => {
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'remote-office.json'), 'utf8'));
     expect(saved.sessions[OLD]).toBeUndefined();
     expect(saved.sessions[SID]).toBeDefined();
+  });
+
+  it('a second window (not listening) never writes back its old copy of the registrations', async () => {
+    const dir = path.join(os.homedir(), '.pixel-agents');
+    fs.mkdirSync(dir, { recursive: true });
+    const OLD = '11111111-2222-4333-8444-555555555555';
+    const file = path.join(dir, 'remote-office.json');
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        enabled: true,
+        host: '127.0.0.1',
+        port: PORT,
+        token: TOKEN,
+        sessions: { [OLD]: { host: 'edge36', title: '舊的', seenAt: Date.now() } },
+      }),
+    );
+    const store = new AgentStateStore();
+    store.setAdapter(adapter());
+    runtime = new AgentRuntime(store, claudeProvider);
+    office = new RemoteOffice(runtime, store);
+    office.start();
+    // The other window: read the same file, but the port is taken
+    const otherStore = new AgentStateStore();
+    otherStore.setAdapter(adapter());
+    const otherRuntime = new AgentRuntime(otherStore, claudeProvider);
+    const other = new RemoteOffice(otherRuntime, otherStore);
+    other.start();
+    try {
+      await new Promise((r) => setTimeout(r, 300));
+      await post({ hook_event_name: 'Stop', session_id: SID, pixel_host: 'edge36' });
+      const saved = () => JSON.parse(fs.readFileSync(file, 'utf8')).sessions;
+      await until(() => !!saved()[SID]);
+      // × on OLD in the other window, and its hourly sweep: SID stays signed in
+      other.forget(OLD);
+      other.leaveStale(0);
+      expect(saved()[SID]).toBeDefined();
+      expect(saved()[OLD]).toBeUndefined();
+      expect(other.registrations().map((r) => r.sessionId)).toEqual([SID]);
+    } finally {
+      other.dispose();
+      otherRuntime.dispose();
+    }
   });
 
   it('the guest book: a machine reports chats not taking part, the user signs one in, the machine is told to allow it; × forgets it', async () => {
