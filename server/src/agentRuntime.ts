@@ -343,6 +343,13 @@ export class AgentRuntime {
     if (!agent) return;
 
     this.stopWatching(id);
+    // Its session no longer routes to it: a later event of that session (the
+    // user typing into it again, a `claude --resume`) must reach a new agent,
+    // not be dropped on this gone one. Teammates that share their lead's
+    // session never own the mapping, so it is only cleared when it is ours.
+    if (agent.sessionId && this.hookEventHandler.agentForSession(agent.sessionId) === id) {
+      this.unregisterAgent(agent.sessionId);
+    }
 
     // Notify adapter before deleting from store
     this.lifecycleCallbacks.onAgentRemoved?.(id, agent);

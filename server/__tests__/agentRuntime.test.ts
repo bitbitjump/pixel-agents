@@ -76,3 +76,38 @@ describe('AgentRuntime -- D5 foreign-session gate', () => {
     expect(store.size).toBe(1);
   });
 });
+
+describe('AgentRuntime -- removing an agent', () => {
+  let runtime: AgentRuntime;
+
+  afterEach(() => runtime?.dispose());
+
+  it("frees its session: the session's next events make a new agent instead of being dropped", () => {
+    const store = new AgentStateStore();
+    runtime = new AgentRuntime(store, claudeProvider);
+    runtime.watchAllSessions.current = true;
+    const cwd = path.join(os.tmpdir(), `pxl-remove-test-${crypto.randomUUID()}`);
+    const fire = () => {
+      runtime.handleHookEvent('claude', {
+        hook_event_name: 'SessionStart',
+        session_id: 'removed-then-back',
+        source: 'resume',
+        cwd,
+      });
+      runtime.handleHookEvent('claude', {
+        hook_event_name: 'Stop',
+        session_id: 'removed-then-back',
+      });
+    };
+    fire();
+    expect(store.size).toBe(1);
+    const [id] = [...store.keys()];
+
+    runtime.removeAgent(id);
+    expect(store.size).toBe(0);
+
+    fire();
+    expect(store.size).toBe(1);
+    expect([...store.values()][0].sessionId).toBe('removed-then-back');
+  });
+});
