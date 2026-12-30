@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { beforeAll, test } from 'vitest';
 
 import {
+  CALENDAR_BADGE_COLORS,
   COFFEE_MIN_SEC,
   COPILOT_LIGHT_COLORS,
   ERRAND_COLORS,
@@ -22,6 +23,7 @@ import { OfficeState } from '../src/office/engine/officeState.js';
 import type { LoadedAssetData } from '../src/office/layout/furnitureCatalog.js';
 import { buildDynamicCatalog } from '../src/office/layout/furnitureCatalog.js';
 import {
+  calendarSprite,
   copilotSprite,
   guestbookSprite,
   PHONE_OFF_HOOK_SPRITE,
@@ -578,4 +580,18 @@ test('the guest book: one signature per remembered remote chat, left page first,
     inked(guestbookSprite(base, GUESTBOOK_MAX_SIGNATURES)),
   );
   assert.equal(guestbookSprite(base, 1), one); // cached
+});
+
+test('the wall calendar: a red dot while questions wait, an amber one while it updates', () => {
+  const page = ERRAND_COLORS.note;
+  const base = Array.from({ length: 32 }, () => Array.from({ length: 16 }, () => page));
+  assert.equal(calendarSprite(base, false, false), base);
+  const has = (sprite: string[][], c: string) => sprite.flat().includes(c);
+  const asks = calendarSprite(base, true, false);
+  assert.ok(has(asks, CALENDAR_BADGE_COLORS.pending));
+  assert.ok(!has(asks, CALENDAR_BADGE_COLORS.running));
+  const both = calendarSprite(base, true, true);
+  assert.ok(has(both, CALENDAR_BADGE_COLORS.pending) && has(both, CALENDAR_BADGE_COLORS.running));
+  assert.equal(base[11][12], page); // the base is never drawn on
+  assert.equal(calendarSprite(base, true, false), asks); // cached
 });

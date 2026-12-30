@@ -93,6 +93,7 @@ components:
         - $ref: '#/components/schemas/CopilotMail'
         - $ref: '#/components/schemas/OutboxCalls'
         - $ref: '#/components/schemas/RemoteGuests'
+        - $ref: '#/components/schemas/ScheduleState'
         - $ref: '#/components/schemas/CopilotState'
         - $ref: '#/components/schemas/Conclusions'
         - $ref: '#/components/schemas/MeetingEnded'
@@ -165,6 +166,7 @@ components:
         - $ref: '#/components/schemas/OpenCopilotReply'
         - $ref: '#/components/schemas/OpenOutbox'
         - $ref: '#/components/schemas/OpenGuestbook'
+        - $ref: '#/components/schemas/OpenCalendar'
         - $ref: '#/components/schemas/OpenCopilot'
         - $ref: '#/components/schemas/StartMeeting'
         - $ref: '#/components/schemas/CloseAgent'
@@ -456,6 +458,19 @@ components:
           const: remoteGuests
         count:
           type: integer
+
+    ScheduleState:
+      description: The schedule behind the wall calendar - questions waiting for the user (a red dot) and whether an update is running (an amber one; VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type, pending, running]
+      properties:
+        type:
+          const: scheduleState
+        pending:
+          type: integer
+        running:
+          type: boolean
 
     Conclusions:
       description: How many conclusions the agents reached in their discussions that the user hasn't read (the meeting table's notebook lies open with a note on it).
@@ -1571,6 +1586,15 @@ components:
       properties:
         type:
           const: openGuestbook
+
+    OpenCalendar:
+      description: The wall calendar was clicked; offer the schedule's report, chart and an update (VS Code only).
+      type: object
+      additionalProperties: false
+      required: [type]
+      properties:
+        type:
+          const: openCalendar
 
     OpenCopilotReply:
       description: A window was clicked; show Copilot's latest reply (VS Code only).

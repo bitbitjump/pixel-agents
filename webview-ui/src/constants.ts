@@ -959,6 +959,13 @@ export const OUTBOX_MAX_LETTERS = 3;
 export const GUESTBOOK_MAX_SIGNATURES = 6;
 /** The guest book's ink. */
 export const GUESTBOOK_INK = '#2a3a8c';
+/** The wall calendar's corner badges: questions for the user, and an update running. */
+export const CALENDAR_BADGE_COLORS = {
+  pending: '#e03a2e',
+  pendingLight: '#ff8a70',
+  running: '#f0b020',
+  runningLight: '#ffe066',
+} as const;
 /** Sticky notes drawn on the whiteboard at most (two rows of four). */
 export const WHITEBOARD_MAX_NOTES = 8;
 /** The tool an agent asks the user a question with (and its status line, for

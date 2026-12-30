@@ -829,6 +829,12 @@ export function OfficeCanvas({
         return;
       }
 
+      // The wall calendar: the schedule (report, chart, update now)
+      if (officeState.calendarAt(pos.worldX, pos.worldY) !== null) {
+        transport.send({ type: 'openCalendar' });
+        return;
+      }
+
       // The guest book: the other machines' chats the office remembers
       if (officeState.guestbookAt(pos.worldX, pos.worldY) !== null) {
         transport.send({ type: 'openGuestbook' });

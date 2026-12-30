@@ -438,6 +438,8 @@ export function useExtensionMessages(
         );
       } else if (msg.type === 'remoteGuests') {
         os.setRemoteGuests(msg.count as number);
+      } else if (msg.type === 'scheduleState') {
+        os.setSchedule(msg.pending as number, msg.running as boolean);
       } else if (msg.type === 'outboxCalls') {
         os.setOutboxLetters(msg.count as number);
       } else if (msg.type === 'agentsTalk') {

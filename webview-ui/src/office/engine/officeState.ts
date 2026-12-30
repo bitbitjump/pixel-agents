@@ -41,6 +41,7 @@ import {
 import { findPath, getWalkableTiles, isWalkable } from '../layout/tileMap.js';
 import { isNotAComputer, pairWorkstations, seatsAtDesks } from '../layout/workstations.js';
 import {
+  calendarSprite,
   closedNotebookSprite,
   copilotSprite,
   guestbookSprite,
@@ -2004,6 +2005,31 @@ export class OfficeState {
     );
   }
 
+  /** The schedule behind the wall calendar: questions waiting, an update running. */
+  private schedule = { pending: 0, running: false };
+  setSchedule(pending: number, running: boolean): void {
+    if (pending === this.schedule.pending && running === this.schedule.running) return;
+    this.schedule = { pending, running };
+    this.rebuildFurnitureInstances();
+  }
+
+  /** The wall calendar under a world point, if any: a click there opens the schedule. */
+  calendarAt(worldX: number, worldY: number): string | null {
+    return this.furnitureAt(worldX, worldY, (t) => t === CALENDAR_TYPE);
+  }
+
+  /** The calendar's badges. */
+  private withCalendar(instances: FurnitureInstance[]): FurnitureInstance[] {
+    const { pending, running } = this.schedule;
+    if (pending === 0 && !running) return instances;
+    const entry = getCatalogEntry(CALENDAR_TYPE);
+    if (!entry) return instances;
+    const marked = calendarSprite(entry.sprite, pending > 0, running);
+    return instances.map((inst) =>
+      inst.sprite === entry.sprite ? { ...inst, sprite: marked } : inst,
+    );
+  }
+
   /** Notes waiting on the whiteboard: one sticky note each. */
   private whiteboardNotes = 0;
   setWhiteboardNotes(count: number): void {
@@ -2076,16 +2102,18 @@ export class OfficeState {
     this.shownPhone = this.phoneLook();
     const birds = windowLook(this.furnitureAnimTimer, this.copilotMail);
     this.shownWindow = birds.key;
-    this.furniture = this.withGuestbook(
-      this.withCopilot(
-        this.withOutbox(
-          this.withWindow(
-            this.withWhiteboard(
-              this.withPhone(
-                this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks)),
+    this.furniture = this.withCalendar(
+      this.withGuestbook(
+        this.withCopilot(
+          this.withOutbox(
+            this.withWindow(
+              this.withWhiteboard(
+                this.withPhone(
+                  this.withMemoryShelves(this.withNotebooks(this.pcInstances(lit), notebooks)),
+                ),
               ),
+              birds,
             ),
-            birds,
           ),
         ),
       ),
@@ -2599,6 +2627,7 @@ const COFFEE_TYPE = 'COFFEE';
 /** The whiteboard agents pin notes on for the user's other agent. */
 const WHITEBOARD_TYPE = 'WHITEBOARD';
 const GUESTBOOK_TYPE = 'GUESTBOOK';
+const CALENDAR_TYPE = 'CALENDAR';
 /** The phone furniture agents wait at for you. */
 const PHONE_TYPE = 'PHONE';
 /** How far up its column the phone looks for a free tile to answer it from. */

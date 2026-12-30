@@ -249,3 +249,16 @@ export const COPILOT_SECRET_SHOWN_SEC = 10 * 60;
 /** Chats sent out of the office whose process still runs (leftChats.ts), and how long they are remembered. */
 export const LEFT_CHATS_FILE = 'left-chats.json';
 export const LEFT_CHATS_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The wall calendar (scheduleCalendar.ts): the user's own setup, never in the repo. */
+export const SCHEDULE_CONFIG_FILE = 'schedule.json';
+/** The schedule tool's data folder when the setup names none (under ~/.pixel-agents). */
+export const SCHEDULE_DEFAULT_DIR = 'schedule';
+export const SCHEDULE_STATUS_FILE = 'status.json';
+export const SCHEDULE_PENDING_FILE = 'pending.json';
+export const SCHEDULE_REPORTS_DIR = 'reports';
+export const SCHEDULE_HTML_FILE = 'schedule.html';
+export const SCHEDULE_POLL_MS = 5000;
+/** "Running" this long after it started is a run that died without saying so. */
+export const SCHEDULE_RUN_STALE_MS = 6 * 60 * 60 * 1000;
+export const SCHEDULE_TERMINAL_NAME = '排程更新';

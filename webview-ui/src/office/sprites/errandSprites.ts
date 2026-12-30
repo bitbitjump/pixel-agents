@@ -1,5 +1,6 @@
 import {
   BIRD_COLORS,
+  CALENDAR_BADGE_COLORS,
   ERRAND_COLORS as C,
   GUESTBOOK_INK,
   GUESTBOOK_MAX_SIGNATURES,
@@ -337,5 +338,33 @@ export function guestbookSprite(base: SpriteData, guests: number): SpriteData {
     }
   }
   cache.set(n, out);
+  return out;
+}
+
+/** A 3×3 badge on the calendar's corner: [top-left column, top row]. */
+const CALENDAR_PENDING_AT: [number, number] = [11, 11];
+const CALENDAR_RUNNING_AT: [number, number] = [2, 11];
+const calendars = new WeakMap<SpriteData, Map<string, SpriteData>>();
+
+/** The wall calendar with a red dot while questions wait for the user, and an
+ *  amber one while the schedule is being updated. */
+export function calendarSprite(base: SpriteData, pending: boolean, running: boolean): SpriteData {
+  if (!pending && !running) return base;
+  const key = `${pending}:${running}`;
+  let cache = calendars.get(base);
+  if (!cache) calendars.set(base, (cache = new Map()));
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const out = base.map((row) => [...row]);
+  const badge = ([x0, y0]: [number, number], color: string, light: string) => {
+    for (let y = y0; y < y0 + 3; y++)
+      for (let x = x0; x < x0 + 3; x++) if (out[y]?.[x] !== undefined) out[y][x] = color;
+    if (out[y0]?.[x0] !== undefined) out[y0][x0] = light;
+  };
+  if (running)
+    badge(CALENDAR_RUNNING_AT, CALENDAR_BADGE_COLORS.running, CALENDAR_BADGE_COLORS.runningLight);
+  if (pending)
+    badge(CALENDAR_PENDING_AT, CALENDAR_BADGE_COLORS.pending, CALENDAR_BADGE_COLORS.pendingLight);
+  cache.set(key, out);
   return out;
 }

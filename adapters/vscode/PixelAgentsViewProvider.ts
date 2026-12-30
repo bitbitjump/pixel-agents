@@ -118,6 +118,7 @@ import { MemoryShelf } from './memoryShelf.js';
 import { Notebook } from './notebook.js';
 import { type Delivery, Outbox, replyHow } from './outbox.js';
 import { RemoteOffice } from './remoteOffice.js';
+import { ScheduleCalendar } from './scheduleCalendar.js';
 import { liveSessionName, relayToSession, runningSessions, sessionNamed } from './sessionRelay.js';
 import { VscodeTerminalAdapter } from './vscodeTerminalAdapter.js';
 import { Whiteboard } from './whiteboard.js';
@@ -145,6 +146,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
   private remoteOffice: RemoteOffice | null = null;
   /** The memory bookshelves' book count, and opening the memory (memoryShelf.ts). */
   private memoryShelf: MemoryShelf | null = null;
+  private scheduleCalendar: ScheduleCalendar | null = null;
   /** Notes for the user's other agent (whiteboard.ts). */
   private whiteboard: Whiteboard | null = null;
   /** The desks' notebooks: what agents last said (notebook.ts). */
@@ -286,6 +288,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
       () => this.copilotWatch?.isWorking() ?? false,
     );
     this.copilotWindow.start();
+    this.scheduleCalendar = new ScheduleCalendar(this.store, this.notebook);
+    this.scheduleCalendar.start();
     this.copilotWatch = new CopilotWatch(this.store, path.join(userDir, 'workspaceStorage'));
     installCopilotHooks();
     this.copilotWatch.onStopped = (key, words) => this.copilotWindow?.copilotStopped(key, words);
@@ -1283,6 +1287,8 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
         }
       } else if (message.type === 'openCopilot') {
         this.copilotWatch?.open();
+      } else if (message.type === 'openCalendar') {
+        void this.scheduleCalendar?.open();
       } else if (message.type === 'openGuestbook') {
         void this.showRemoteSessions();
       } else if (message.type === 'openOutbox') {
@@ -1748,6 +1754,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
             this.copilotWindow?.refresh(true);
             this.outbox?.refresh(true);
             this.remoteOffice?.refresh(true);
+            this.scheduleCalendar?.refresh(true);
             this.conclusions?.refresh(true);
             this.copilotWatch?.refresh();
             this.startLayoutWatcher();
@@ -2108,6 +2115,7 @@ export class PixelAgentsViewProvider implements vscode.WebviewViewProvider {
     this.pixelAgentsServer?.stop();
     this.remoteOffice?.dispose();
     this.memoryShelf?.dispose();
+    this.scheduleCalendar?.dispose();
     this.whiteboard?.dispose();
     this.copilotWindow?.dispose();
     this.outbox?.dispose();
