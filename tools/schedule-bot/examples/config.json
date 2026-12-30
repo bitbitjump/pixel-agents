@@ -1,0 +1,9 @@
+{
+ "owner": "Alex",
+ "gitlab_host": "",
+ "skip_sessions": ["Personal notes"],
+ "xlsx": "~/.pixel-agents/schedule/schedule.xlsx",
+ "model": "claude-sonnet-5-5",
+ "category_colors": {"Web App": "F3B3B3", "Data Pipeline": "F4B183"},
+ "display_names": {"Data Pipeline": "Data\nPipeline"}
+}

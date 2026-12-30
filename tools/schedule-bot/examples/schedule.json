@@ -1,0 +1,17 @@
+{
+ "updated": "2026-03-13",
+ "owner": "Alex",
+ "tracking": [
+  {"id": "t1", "project": "Web App", "group": "Login", "details": "Sign-in page", "start": "2026-03-02", "done": "2026-03-04", "progress": 1, "status": "Done", "purpose": "!12"},
+  {"id": "t2", "project": "Web App", "group": "Login", "details": "Password reset email", "start": "2026-03-05", "done": "2026-03-20", "progress": 0.5, "status": "On going", "purpose": ""},
+  {"id": "t3", "project": "Web App", "group": "Reports", "details": "Monthly report export", "start": "2026-03-23", "done": "2026-04-10", "progress": 0, "status": "Wait", "purpose": "waiting for spec"},
+  {"id": "t4", "project": "Data Pipeline", "group": "Import", "details": "CSV importer", "start": "2026-03-02", "done": "2026-03-11", "progress": 1, "status": "Done", "purpose": "!15, !16"},
+  {"id": "t5", "project": "Data Pipeline", "group": "Import", "details": "Nightly sync job", "start": "2026-03-09", "done": "2026-03-27", "progress": 0.2, "status": "Pending", "purpose": "needs server access"}
+ ],
+ "plan": [
+  {"id": "p1", "category": "Web App", "item": "Login and password reset", "status": "On going", "start": "2026-03-02", "end": "2026-03-20", "actual_start": "2026-03-02", "actual_end": null},
+  {"id": "p2", "category": "Web App", "item": "Monthly report export", "status": "Wait", "start": "2026-03-23", "end": "2026-04-10", "actual_start": null, "actual_end": null},
+  {"id": "p3", "category": "Data Pipeline", "item": "CSV importer", "status": "Done", "start": "2026-03-02", "end": "2026-03-11", "actual_start": "2026-03-02", "actual_end": "2026-03-11"},
+  {"id": "p4", "category": "Data Pipeline", "item": "Nightly sync job", "status": "Pending", "start": "2026-03-09", "end": "2026-03-27", "actual_start": "2026-03-09", "actual_end": null}
+ ]
+}

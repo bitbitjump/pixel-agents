@@ -1,0 +1,73 @@
+"""共用：資料目錄、設定檔、狀態檔。
+
+資料目錄（預設 ~/.pixel-agents/schedule，可用環境變數 SCHEDULE_BOT_DATA 改）裡放：
+  config.json    個人設定（GitLab 主機、跳過的聊天室、類別顏色…），不進 repo
+  schedule.json  排程資料（唯一的資料來源）
+  history/       每次套用前的備份
+  reports/       每天的結果
+  status.json    給辦公室家具看：是否正在更新、上次結果
+  pending.json   給辦公室家具看：要使用者決定的問題
+  schedule.html  給 VS Code 面板看的甘特圖
+"""
+import json, os, sys, time
+from pathlib import Path
+
+DATA = Path(os.environ.get('SCHEDULE_BOT_DATA', '~/.pixel-agents/schedule')).expanduser()
+
+DEFAULTS = {
+    'owner': '',
+    'projects_dir': '~/.claude/projects',
+    'gitlab_host': '',          # 空字串＝不查 GitLab
+    'skip_sessions': [],        # 跟排程無關的聊天室名稱
+    'model': 'claude-sonnet-5-5',
+    'xlsx': '~/.pixel-agents/schedule/schedule.xlsx',
+    'category_colors': {},      # 類別 → 底色（RRGGBB）；沒列的依序用預設色
+    'display_names': {},        # 類別 → 表格上顯示的名字（可含 \n 換行）
+}
+
+
+def config():
+    p = DATA / 'config.json'
+    cfg = dict(DEFAULTS)
+    if p.exists():
+        cfg.update(json.loads(p.read_text(encoding='utf-8')))
+    return cfg
+
+
+def path(key):
+    return Path(config()[key]).expanduser()
+
+
+def load_schedule():
+    p = DATA / 'schedule.json'
+    if not p.exists():
+        return {'updated': time.strftime('%Y-%m-%d'), 'owner': config()['owner'], 'tracking': [], 'plan': []}
+    return json.loads(p.read_text(encoding='utf-8'))
+
+
+def save_json(name, obj):
+    DATA.mkdir(parents=True, exist_ok=True)
+    tmp = DATA / f'.{name}.tmp'
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding='utf-8')
+    tmp.replace(DATA / name)  # 原子寫入，家具讀的時候不會讀到一半
+
+
+def set_status(running, ok=None, error=''):
+    p = DATA / 'status.json'
+    st = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
+    now = int(time.time() * 1000)
+    if running:
+        st.update(running=True, startedAt=now)
+    else:
+        st.update(running=False, lastRun=now, ok=bool(ok), error=error)
+    save_json('status.json', st)
+
+
+if __name__ == '__main__':  # daily.sh 用：python common.py start | done | fail "原因"
+    cmd = sys.argv[1]
+    if cmd == 'start':
+        set_status(True)
+    elif cmd == 'done':
+        set_status(False, ok=True)
+    elif cmd == 'fail':
+        set_status(False, ok=False, error=sys.argv[2] if len(sys.argv) > 2 else '')

@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+# 資料一律放在資料目錄（~/.pixel-agents/schedule），這裡萬一出現也不進 repo
+/schedule.json
+activity.json
+worklog.md
+proposal.json
+last_raw_reply.txt
+digest.md
+reports/
+history/
+logs/
+.last_run
+*.xlsx
+*.html
