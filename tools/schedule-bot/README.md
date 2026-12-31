@@ -43,7 +43,7 @@
 | `category_colors` | 類別 → 底色（RRGGBB）；沒列的依序用預設色 |
 | `display_names` | 類別 → 表格上顯示的名字（可以用 `\n` 換行） |
 | `notes` | 給 Claude 的長期交代，一條一句，放在提示詞最後、優先於內建規則 |
-| `plan_done_buffer_days` | 大於 0 時：甘特圖項目做完先維持 On going、預計結束日改成完成日＋這麼多天，過了那天沒再改才標 Done；單天或沒有預定結束日的新項目只放進度表。0＝關閉 |
+| `plan_done_buffer_days` | 大於 0 時：甘特圖項目做完先維持 On going、預計結束日改成完成日＋這麼多天，過了那天沒再改才標 Done（完成日記在該列的 `held_done`；等待期間再說做完不會再延，改說明或日期也不會清掉，改成 Pending 等其他狀態才清掉；過了那天再說做完就直接標 Done）；單天或沒有預定結束日的新項目只放進度表。0＝關閉 |
 | `routine` | 例如 `{"id": "schedule-bot", "name": "排程更新", "at": "19:00", "days": "daily"}`：每次跑都寫 `~/.pixel-agents/routines/<id>.json`，辦公室的日曆看到過了時間沒跑、或失敗，就亮紅點 |
 | `projects_dir` | Claude 紀錄的位置，預設 `~/.claude/projects` |
 
@@ -62,6 +62,8 @@
     0 19 * * * $HOME/path/to/tools/schedule-bot/daily.sh >> $HOME/.pixel-agents/schedule/logs/cron.log 2>&1
 
 套錯了：從 `history/` 複製回 `schedule.json`，再執行 `./run.sh render`。
+
+測試（用暫存資料夾的假資料，不碰真的排程）：`python3 -m unittest tools/schedule-bot/test_apply.py`
 
 ## 隱私
 

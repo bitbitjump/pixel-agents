@@ -93,10 +93,19 @@ def main():
             fields = {k: v for k, v in ch['fields'].items() if k in keys}
             if ch['sheet'] == 'plan':
                 touched.add(row['id'])
-                row.pop('held_done', None)
-                why = hold_done(row, fields, buffer, today)
-                if why:
-                    notes.append(f'{n}. {why}')
+                held = row.get('held_done')
+                if held and fields.get('status') == 'Done':
+                    if day(row.get('end')) and day(row['end']) <= today:
+                        # 緩衝期已過，再說做完就真的標 Done，不再延一次
+                        fields.setdefault('actual_end', row.pop('held_done'))
+                    else:
+                        # 還在緩衝期：已經記過完成日，維持原樣
+                        fields = {k: v for k, v in fields.items() if k not in ('status', 'end', 'actual_end')}
+                elif 'status' in fields and fields['status'] != 'On going':
+                    row.pop('held_done', None)
+                    why = hold_done(row, fields, buffer, today)
+                    if why:
+                        notes.append(f'{n}. {why}')
             row.update(fields)
         elif ch['op'] == 'add':
             src = ch['item']
