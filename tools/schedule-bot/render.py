@@ -113,10 +113,18 @@ def actual_range(it, today):
     return a_s, (day(it.get('actual_end')) or (today if a_s else None))
 
 
+def with_dates(it, today):
+    """缺預計開始／結束日的項目（手改或模型漏填）補成一週內的條，不讓整張圖畫不出來。"""
+    s, e = day(it.get('start')), day(it.get('end'))
+    s = s or e or day(it.get('actual_start')) or today
+    e = max(e or s, s)
+    return dict(it, start=s.isoformat(), end=e.isoformat())
+
+
 def gantt_items(sched, today):
     """甘特圖＝規劃好的項目，再加上每個類別一列「即時需求與修復」。
     進度表裡沒有對到計畫項目（沒有 plan 欄位）的工作，都算即時需求，只在甘特圖上合成一列、標件數。"""
-    plan = sched['plan']
+    plan = [with_dates(i, today) for i in sched['plan']]
     if not plan:
         return []
     since = min(day(i['start']) for i in plan)

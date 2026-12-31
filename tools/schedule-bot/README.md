@@ -63,7 +63,7 @@
 
 套錯了：從 `history/` 複製回 `schedule.json`，再執行 `./run.sh render`。
 
-測試（用暫存資料夾的假資料，不碰真的排程）：`python3 -m unittest tools/schedule-bot/test_apply.py`
+測試（用暫存資料夾的假資料，不碰真的排程）：`tools/schedule-bot/.venv/bin/python -m unittest tools/schedule-bot/test_apply.py tools/schedule-bot/test_render.py`（test_render 需要 openpyxl）
 
 ## 隱私
 
