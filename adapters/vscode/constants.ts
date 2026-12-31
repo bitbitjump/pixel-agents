@@ -262,3 +262,7 @@ export const SCHEDULE_POLL_MS = 5000;
 /** "Running" this long after it started is a run that died without saying so. */
 export const SCHEDULE_RUN_STALE_MS = 6 * 60 * 60 * 1000;
 export const SCHEDULE_TERMINAL_NAME = '排程更新';
+/** ~/.pixel-agents/routines/<id>.json: jobs that should run at a set time (the calendar turns red when one was missed or failed). */
+export const ROUTINES_DIR = 'routines';
+/** How long after its time a routine may still be running late before the calendar calls it missed. */
+export const ROUTINE_GRACE_MS = 2 * 60 * 60 * 1000;

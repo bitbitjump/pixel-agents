@@ -220,16 +220,17 @@ export interface ScheduleState {
   type: 'scheduleState';
   pending: number;
   running: boolean;
+  late: number;
 }
 
 export interface CopilotState {
   type: 'copilotState';
-  state: AnonymousSchema_63;
+  state: AnonymousSchema_64;
   secret?: boolean;
   said?: string;
 }
 
-export type AnonymousSchema_63 = 'idle' | 'working' | 'waiting' | 'stopped';
+export type AnonymousSchema_64 = 'idle' | 'working' | 'waiting' | 'stopped';
 
 export interface Conclusions {
   type: 'conclusions';

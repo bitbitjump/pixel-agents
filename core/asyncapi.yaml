@@ -460,10 +460,10 @@ components:
           type: integer
 
     ScheduleState:
-      description: The schedule behind the wall calendar - questions waiting for the user (a red dot) and whether an update is running (an amber one; VS Code only).
+      description: The schedule behind the wall calendar - questions waiting for the user and set-time jobs that were missed or failed (a red dot), and whether an update is running (an amber one; VS Code only).
       type: object
       additionalProperties: false
-      required: [type, pending, running]
+      required: [type, pending, running, late]
       properties:
         type:
           const: scheduleState
@@ -471,6 +471,9 @@ components:
           type: integer
         running:
           type: boolean
+        late:
+          description: Set-time jobs (~/.pixel-agents/routines) that were missed or failed.
+          type: integer
 
     Conclusions:
       description: How many conclusions the agents reached in their discussions that the user hasn't read (the meeting table's notebook lies open with a note on it).

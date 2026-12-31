@@ -17,6 +17,7 @@ import {
   SCHEDULE_TERMINAL_NAME,
 } from './constants.js';
 import type { Notebook } from './notebook.js';
+import { lateRoutines, readRoutines, type Routine, routineText } from './routines.js';
 
 /** ~/.pixel-agents/schedule.json: the user's own setup (never in the repo). */
 export interface ScheduleConfig {
@@ -71,26 +72,45 @@ export class ScheduleCalendar {
   refresh(force = false): void {
     const config = readScheduleConfig();
     const state = config ? readScheduleState(dataDirOf(config)) : { pending: [], running: false };
-    const key = `${state.pending.length}:${state.running}`;
+    const late = lateRoutines(readRoutines()).length;
+    const key = `${state.pending.length}:${state.running}:${late}`;
     if (key === this.sentKey && !force) return;
     this.sentKey = key;
     this.store.broadcast({
       type: 'scheduleState',
       pending: state.pending.length,
       running: state.running,
+      late,
     });
   }
 
   async open(): Promise<void> {
     const config = readScheduleConfig();
+    const routines = readRoutines();
+    type Item = vscode.QuickPickItem & { run: () => Promise<void> | void };
+    const routineItems: Item[] = routines.length
+      ? [
+          { label: '固定工作', kind: vscode.QuickPickItemKind.Separator, run: () => {} },
+          ...routines.map((r) => ({
+            label: `${routineIcon(r)} ${r.name}`,
+            description: routineText(r),
+            run: () => this.showRoutine(r),
+          })),
+        ]
+      : [];
     if (!config) {
-      await this.notebook.show('排程日曆', setupHelp());
+      if (!routineItems.length) {
+        await this.notebook.show('排程日曆', setupHelp());
+        return;
+      }
+      const pick = await vscode.window.showQuickPick(routineItems, { title: '排程日曆' });
+      await pick?.run();
+      this.refresh();
       return;
     }
     const dir = dataDirOf(config);
     const state = readScheduleState(dir);
     const report = newestReport(dir);
-    type Item = vscode.QuickPickItem & { run: () => Promise<void> | void };
     const items: Item[] = [
       {
         label: '看今天的報告',
@@ -116,9 +136,22 @@ export class ScheduleCalendar {
         description: path.basename(config.xlsx),
         run: () => downloadXlsx(config.xlsx!),
       });
+    items.push(...routineItems);
     const pick = await vscode.window.showQuickPick(items, { title: '排程日曆' });
     await pick?.run();
     this.refresh();
+  }
+
+  private async showRoutine(r: Routine): Promise<void> {
+    let text = `# ${r.name}\n\n${routineText(r)}\n`;
+    if (r.report) {
+      try {
+        text += `\n---\n\n${fs.readFileSync(r.report, 'utf8').trim()}\n`;
+      } catch {
+        text += `\n_找不到報告：${r.report}_\n`;
+      }
+    }
+    await this.notebook.show(r.name, text);
   }
 
   private async showReport(report: string | null, state: ScheduleState): Promise<void> {
@@ -199,6 +232,14 @@ export function newestReport(dir: string): string | null {
 
 function expandHome(p: string): string {
   return p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p;
+}
+
+function routineIcon(r: Routine): string {
+  return r.state === 'missed' || r.state === 'failed'
+    ? '$(error)'
+    : r.state === 'running'
+      ? '$(sync~spin)'
+      : '$(check)';
 }
 
 function lastRunText(state: ScheduleState): string {
@@ -283,6 +324,8 @@ function setupHelp(): string {
 - \`dataDir\`：小工具寫 \`status.json\`、\`pending.json\`、\`reports/\`、\`schedule.html\` 的地方，沒寫就是 \`~/.pixel-agents/schedule\`。
 - \`xlsx\`：要下載的排程表（可省略）。
 
-設好之後，日曆上紅點＝有問題等你決定，黃點＝正在更新。
+設好之後，日曆上紅點＝有問題等你決定（或固定工作沒跑、失敗），黃點＝正在更新。
+
+固定工作：任何定時跑的東西都可以寫 \`~/.pixel-agents/routines/<名字>.json\`（\`{"name","at":"HH:MM","days":"daily|weekdays","startedAt","lastRun","ok","error","report"}\`，時間用毫秒），過了時間兩小時還沒跑完、或失敗，日曆就亮紅點。
 `;
 }

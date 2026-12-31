@@ -44,6 +44,7 @@
 | `display_names` | 類別 → 表格上顯示的名字（可以用 `\n` 換行） |
 | `notes` | 給 Claude 的長期交代，一條一句，放在提示詞最後、優先於內建規則 |
 | `plan_done_buffer_days` | 大於 0 時：甘特圖項目做完先維持 On going、預計結束日改成完成日＋這麼多天，過了那天沒再改才標 Done；單天或沒有預定結束日的新項目只放進度表。0＝關閉 |
+| `routine` | 例如 `{"id": "schedule-bot", "name": "排程更新", "at": "19:00", "days": "daily"}`：每次跑都寫 `~/.pixel-agents/routines/<id>.json`，辦公室的日曆看到過了時間沒跑、或失敗，就亮紅點 |
 | `projects_dir` | Claude 紀錄的位置，預設 `~/.claude/projects` |
 
 ## 用法

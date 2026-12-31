@@ -24,6 +24,7 @@ DEFAULTS = {
     'category_colors': {},      # 類別 → 底色（RRGGBB）；沒列的依序用預設色
     'display_names': {},        # 類別 → 表格上顯示的名字（可含 \n 換行）
     'notes': [],                # 給 Claude 的長期交代（例如某些項目不要再加回來）
+    'routine': None,            # {"id","name","at":"HH:MM","days":"daily|weekdays"}：寫 ~/.pixel-agents/routines/<id>.json 給辦公室的日曆（沒跑或失敗就亮紅點）
     'plan_done_buffer_days': 0, # >0：甘特圖項目做完先不標 Done，預計結束日抓完成日＋這麼多天、維持 On going，過了那天沒再改才 Done
 }
 
@@ -63,6 +64,22 @@ def set_status(running, ok=None, error=''):
     else:
         st.update(running=False, lastRun=now, ok=bool(ok), error=error)
     save_json('status.json', st)
+    write_routine(st)
+
+
+def write_routine(st):
+    r = config().get('routine')
+    if not r or not r.get('id'):
+        return
+    d = Path('~/.pixel-agents/routines').expanduser()
+    d.mkdir(parents=True, exist_ok=True)
+    report = DATA / 'reports' / (time.strftime('%Y-%m-%d') + '.md')
+    out = {'name': r.get('name') or r['id'], 'at': r.get('at', ''), 'days': r.get('days', 'daily'),
+           'startedAt': st.get('startedAt'), 'lastRun': st.get('lastRun'), 'ok': st.get('ok', True),
+           'error': st.get('error', ''), 'report': str(report) if report.exists() else ''}
+    tmp = d / f'.{r["id"]}.json.tmp'
+    tmp.write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
+    tmp.replace(d / f'{r["id"]}.json')
 
 
 if __name__ == '__main__':  # daily.sh 用：python common.py start | done | fail "原因"
