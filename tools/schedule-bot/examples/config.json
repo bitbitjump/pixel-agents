@@ -5,5 +5,7 @@
  "xlsx": "~/.pixel-agents/schedule/schedule.xlsx",
  "model": "claude-sonnet-5-5",
  "category_colors": {"Web App": "F3B3B3", "Data Pipeline": "F4B183"},
- "display_names": {"Data Pipeline": "Data\nPipeline"}
+ "display_names": {"Data Pipeline": "Data\nPipeline"},
+ "notes": ["Do not add follow-up rows for work that is already merged"],
+ "plan_done_buffer_days": 14
 }

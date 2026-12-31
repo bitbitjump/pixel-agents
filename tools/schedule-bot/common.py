@@ -20,9 +20,11 @@ DEFAULTS = {
     'gitlab_host': '',          # 空字串＝不查 GitLab
     'skip_sessions': [],        # 跟排程無關的聊天室名稱
     'model': 'claude-sonnet-5-5',
-    'xlsx': '~/.pixel-agents/schedule/schedule.xlsx',
+    'xlsx': '',                 # 空＝資料目錄/schedule.xlsx
     'category_colors': {},      # 類別 → 底色（RRGGBB）；沒列的依序用預設色
     'display_names': {},        # 類別 → 表格上顯示的名字（可含 \n 換行）
+    'notes': [],                # 給 Claude 的長期交代（例如某些項目不要再加回來）
+    'plan_done_buffer_days': 0, # >0：甘特圖項目做完先不標 Done，預計結束日抓完成日＋這麼多天、維持 On going，過了那天沒再改才 Done
 }
 
 

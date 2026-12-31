@@ -38,10 +38,12 @@
 | `owner` | 甘特圖 Owner 欄顯示的名字 |
 | `gitlab_host` | GitLab 主機（例如 `gitlab.example.com:8443`）；空字串＝不查 MR |
 | `skip_sessions` | 跟排程無關、不要收的聊天室名稱 |
-| `xlsx` | Excel 輸出路徑 |
+| `xlsx` | Excel 輸出路徑；空＝資料目錄裡的 `schedule.xlsx` |
 | `model` | 整理和提建議用的模型 |
 | `category_colors` | 類別 → 底色（RRGGBB）；沒列的依序用預設色 |
 | `display_names` | 類別 → 表格上顯示的名字（可以用 `\n` 換行） |
+| `notes` | 給 Claude 的長期交代，一條一句，放在提示詞最後、優先於內建規則 |
+| `plan_done_buffer_days` | 大於 0 時：甘特圖項目做完先維持 On going、預計結束日改成完成日＋這麼多天，過了那天沒再改才標 Done；單天或沒有預定結束日的新項目只放進度表。0＝關閉 |
 | `projects_dir` | Claude 紀錄的位置，預設 `~/.claude/projects` |
 
 ## 用法

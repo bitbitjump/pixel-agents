@@ -113,6 +113,30 @@ def actual_range(it, today):
     return a_s, (day(it.get('actual_end')) or (today if a_s else None))
 
 
+def gantt_items(sched, today):
+    """甘特圖＝規劃好的項目，再加上每個類別一列「即時需求與修復」。
+    進度表裡沒有對到計畫項目（沒有 plan 欄位）的工作，都算即時需求，只在甘特圖上合成一列、標件數。"""
+    plan = sched['plan']
+    if not plan:
+        return []
+    since = min(day(i['start']) for i in plan)
+    names = {c: c for c in dict.fromkeys(i['category'] for i in plan)}
+    extra = []
+    for c in names:
+        rows = [t for t in sched['tracking'] if t.get('project') == c and not t.get('plan')
+                and day(t.get('start')) and day(t['start']) >= since]
+        if not rows:
+            continue
+        a = min(day(t['start']) for t in rows)
+        b = max([day(t.get('done')) or today for t in rows if t.get('status') == 'Done'] + [a])
+        open_ = any(t.get('status') != 'Done' for t in rows)
+        extra.append({'category': c, 'item': f'即時需求與修復（{len(rows)} 件，明細見 {today:%m%d} 進度表）',
+                      'status': 'On going' if open_ or b >= today - dt.timedelta(days=7) else 'Done',
+                      'start': a.isoformat(), 'end': max(b, today).isoformat(),
+                      'actual_start': a.isoformat(), 'actual_end': None if open_ else b.isoformat()})
+    return plan + extra
+
+
 def is_this_week(s, today):
     return s <= today < s + dt.timedelta(days=7)
 
@@ -248,7 +272,7 @@ def strip_author(path):
 
 def write_xlsx(sched, cfg, today, out):
     wb = openpyxl.Workbook(); wb.remove(wb.active)
-    gantt_sheet(wb, sched['plan'], cfg, sched.get('owner') or cfg['owner'], today)
+    gantt_sheet(wb, gantt_items(sched, today), cfg, sched.get('owner') or cfg['owner'], today)
     tracking_sheet(wb, sched['tracking'], cfg, today)
     for s in wb.worksheets:
         s.page_setup.orientation = 'landscape'; s.sheet_properties.pageSetUpPr.fitToPage = True
@@ -284,7 +308,7 @@ td,th{border:1px solid #000;padding:0 4px;white-space:nowrap}
 
 def write_html(sched, cfg, today, out):
     e = html.escape
-    items = ordered(sched['plan'], 'category')
+    items = ordered(gantt_items(sched, today), 'category')
     weeks = weeks_of(items) if items else []
     cats = list(dict.fromkeys(it['category'] for it in items))
     colors = category_colors(cats, cfg)
@@ -356,7 +380,7 @@ def main():
     if not sched['plan'] and not sched['tracking']:
         print('schedule.json 是空的，沒有東西可畫'); return
     today = D.fromisoformat(sched['updated'])
-    out = Path(a.out).expanduser() if a.out else Path(cfg['xlsx']).expanduser()
+    out = Path(a.out or cfg['xlsx'] or DATA / 'schedule.xlsx').expanduser()
     write_xlsx(sched, cfg, today, out)
     DATA.mkdir(parents=True, exist_ok=True)
     write_html(sched, cfg, today, DATA / 'schedule.html')
