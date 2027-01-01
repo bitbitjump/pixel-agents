@@ -103,6 +103,9 @@ def merge_requests(since, until):
         mrs = json.loads(r.stdout)
     except Exception as e:  # GitLab 連不上就只用聊天室紀錄
         return [f'（GitLab 查詢失敗：{e}）']
+    if not isinstance(mrs, list):  # 登入過期、權限不足：glab 印出的是錯誤內容
+        return [f'（GitLab 查詢失敗：{cut(r.stdout.strip() or r.stderr.strip(), 200)}）']
+    mrs = [m for m in mrs if isinstance(m, dict) and (m.get('merged_at') or m.get('updated_at'))]
     lines = []
     for m in sorted(mrs, key=lambda m: m.get('merged_at') or m['updated_at']):
         when = m.get('merged_at') or m['updated_at']
