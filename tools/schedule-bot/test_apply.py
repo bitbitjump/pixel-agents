@@ -65,9 +65,30 @@ class HeldDoneTest(unittest.TestCase):
                                  'fields': {'status': 'Pending'}}])
         self.assertNotIn('held_done', r)
 
+    def test_one_malformed_change_does_not_stop_the_rest(self):
+        r = self.apply([self.row()], [
+            {'n': 1, 'sheet': 'gantt', 'op': 'update', 'id': 'p1', 'fields': {'status': 'Wait'}},
+            {'n': 2, 'sheet': 'plan', 'op': 'update', 'id': 'p1'},
+            {'n': 3, 'sheet': 'plan', 'op': 'add'},
+            {'n': 4, 'sheet': 'plan', 'op': 'rename', 'id': 'p1'},
+            {'n': 5, 'sheet': 'plan', 'op': 'update', 'id': 'p1', 'fields': {'item': 'y'}},
+        ])
+        self.assertEqual(r['item'], 'y')
+
     def test_untouched_past_end_is_released(self):
         r = self.apply([self.row(end=d(-1), held_done=d(-15))], [])
         self.assertEqual((r['status'], r['actual_end']), ('Done', d(-15)))
+
+
+class MalformedTest(unittest.TestCase):
+    def test_what_propose_and_apply_skip(self):
+        sys.path.insert(0, str(HERE))
+        from common import malformed
+        self.assertIsNone(malformed({'sheet': 'plan', 'op': 'update', 'id': 'p1', 'fields': {}}))
+        self.assertIsNone(malformed({'sheet': 'tracking', 'op': 'add', 'item': {}}))
+        for ch in ('x', {'sheet': 'gantt', 'op': 'add', 'item': {}}, {'sheet': 'plan', 'op': 'update', 'id': 'p1'},
+                   {'sheet': 'plan', 'op': 'add'}, {'sheet': 'plan', 'op': 'rename'}):
+            self.assertTrue(malformed(ch), ch)
 
 
 if __name__ == '__main__':

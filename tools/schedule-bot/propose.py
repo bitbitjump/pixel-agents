@@ -7,7 +7,7 @@
 import argparse, json, re, subprocess, sys, datetime as dt
 from pathlib import Path
 
-from common import DATA, config, load_schedule
+from common import DATA, config, load_schedule, malformed
 
 PROMPT = """你在幫一位軟體工程師維護給主管看的工作排程。工作的需求常常變動，常有臨時修 bug，
 所以每次都要根據「最近實際做了什麼」更新排程，同時記下接下來要做什麼。
@@ -97,7 +97,8 @@ def main():
         prompt += '\n\n使用者的長期交代（一定要遵守，優先於上面的規則）：\n' + '\n'.join(f'- {n}' for n in notes)
     prop = ask_claude(prompt, a.model)
     for i, ch in enumerate(prop.get('changes', []), 1):
-        ch['n'] = i
+        if isinstance(ch, dict):
+            ch['n'] = i
     Path(a.out).write_text(json.dumps(prop, ensure_ascii=False, indent=1), encoding='utf-8')
     # 給辦公室家具的紅點：要使用者決定的問題
     day = dt.date.today().isoformat()
@@ -109,7 +110,11 @@ def main():
     for s in prop.get('summary', []):
         print(f'  - {s}')
     print('\n建議修改：')
-    for ch in prop.get('changes', []):
+    for i, ch in enumerate(prop.get('changes', []), 1):
+        bad = malformed(ch)
+        if bad:
+            print(f'  {i}. 格式不對（{bad}），套用時會略過')
+            continue
         print(f'  {ch["n"]}. {describe(ch, sched)}\n     原因：{ch.get("reason", "")}｜{ch.get("evidence", "")}')
     if prop.get('questions'):
         print('\n要你決定：')

@@ -6,7 +6,7 @@
 import argparse, json, shutil, datetime as dt
 from pathlib import Path
 
-from common import DATA, config, load_schedule, save_json
+from common import DATA, config, load_schedule, malformed, save_json
 TRACK_KEYS = ['project', 'group', 'details', 'start', 'done', 'progress', 'status', 'purpose', 'plan']
 PLAN_KEYS = ['category', 'item', 'status', 'start', 'end', 'actual_start', 'actual_end']
 
@@ -79,9 +79,13 @@ def main():
     buffer = int(config().get('plan_done_buffer_days') or 0)
     today = dt.date.today()
     done, notes, touched = [], [], set()
-    for ch in prop.get('changes', []):
-        n = ch.get('n')
+    for i, ch in enumerate(prop.get('changes', []), 1):
+        n = ch.get('n', i) if isinstance(ch, dict) else i
         if (only and n not in only) or n in skip:
+            continue
+        bad = malformed(ch)
+        if bad:
+            print(f'  {n}. 格式不對（{bad}），略過')
             continue
         rows = sched[ch['sheet']]
         keys = TRACK_KEYS if ch['sheet'] == 'tracking' else PLAN_KEYS

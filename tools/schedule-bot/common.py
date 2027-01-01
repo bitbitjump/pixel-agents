@@ -55,6 +55,19 @@ def save_json(name, obj):
     tmp.replace(DATA / name)  # 原子寫入，家具讀的時候不會讀到一半
 
 
+def malformed(ch):
+    """模型給的一條建議缺東西時回傳原因；一條壞掉不該讓其他建議都套不上。"""
+    if not isinstance(ch, dict):
+        return '不是物件'
+    if ch.get('sheet') not in ('tracking', 'plan'):
+        return f'sheet={ch.get("sheet")!r}'
+    if ch.get('op') == 'update':
+        return None if ch.get('id') and isinstance(ch.get('fields'), dict) else '少了 id 或 fields'
+    if ch.get('op') == 'add':
+        return None if isinstance(ch.get('item'), dict) else '少了 item'
+    return f'op={ch.get("op")!r}'
+
+
 def set_status(running, ok=None, error=''):
     p = DATA / 'status.json'
     st = json.loads(p.read_text(encoding='utf-8')) if p.exists() else {}
