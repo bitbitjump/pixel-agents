@@ -59,7 +59,11 @@ def wk(d):  # 等於 Excel 的 WEEKNUM（週日起算）
 
 
 def day(iso):
-    return D.fromisoformat(iso) if iso else None
+    """YYYY-MM-DD → date；寫壞的日期（「1/5」「下週」）當成沒填，不讓整張圖畫不出來。"""
+    try:
+        return D.fromisoformat(str(iso)[:10]) if iso else None
+    except ValueError:
+        return None
 
 
 def ds(iso):

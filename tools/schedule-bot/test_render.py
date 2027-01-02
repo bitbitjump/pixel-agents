@@ -38,6 +38,15 @@ class RenderTest(unittest.TestCase):
         for i in ('p1', 'p2', 'p3', 'p4'):
             self.assertIn(f'>{i}<', html)
 
+    def test_a_badly_written_date_does_not_stop_the_drawing(self):
+        track = {'id': 't1', 'project': 'A', 'group': '', 'details': 'd', 'start': '2027-1-5', 'done': '1/8',
+                 'progress': 1, 'status': 'Done', 'purpose': '', 'plan': None}
+        html = self.render({'updated': '2027-01-01', 'owner': 'x', 'tracking': [track], 'plan': [
+            plan('p1', '2026-12-20', '2027-01-10'),
+            plan('p2', '2026/12/28', '下週', actual_start='12/30', actual_end='?'),
+        ]})
+        self.assertIn('>p2<', html)
+
 
 if __name__ == '__main__':
     unittest.main()
